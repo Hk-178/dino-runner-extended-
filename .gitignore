@@ -1,0 +1,26 @@
+# Build outputs
+build/
+*/build/
+
+# Gradle
+.gradle/
+**/.gradle/
+
+# IDE
+.idea/
+*.iml
+
+# Local config
+local.properties
+
+# Signing / secrets (never commit)
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+*-signing.properties
+.gradle/gradle.properties
+
+# OS junk
+.DS_Store
+Thumbs.db

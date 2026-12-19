@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.DinoRunner" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/dino_paper</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:windowTranslucentNavigation">true</item>
+    </style>
+</resources>
