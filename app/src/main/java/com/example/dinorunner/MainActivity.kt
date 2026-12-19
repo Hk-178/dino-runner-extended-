@@ -1,7 +1,10 @@
 package com.example.dinorunner
 
 import android.app.Activity
+import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -40,6 +43,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.dinorunner.game.AchievementsPanel
+import com.example.dinorunner.game.Balance
 import com.example.dinorunner.game.ControlButtons
 import com.example.dinorunner.game.DinoUi
 import com.example.dinorunner.game.GameAudio
@@ -53,6 +57,7 @@ import com.example.dinorunner.game.PauseButton
 import com.example.dinorunner.game.PauseMenu
 import com.example.dinorunner.game.SettingsPanel
 import com.example.dinorunner.game.ShopPanel
+import com.example.dinorunner.game.SpriteGalleryPanel
 import com.example.dinorunner.game.drawHud
 import com.example.dinorunner.game.performHaptic
 import com.example.dinorunner.game.renderGame
@@ -65,12 +70,14 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.decorView.setBackgroundColor(android.graphics.Color.parseColor("#F7F7F7"))
+        applyCutoutMode()
         hideSystemUi()
 
         ResourcesCompat.getFont(this, R.font.press_start_2p)?.let { DinoUi.typeface = it }
 
         val repo = GameRepository(applicationContext)
-        val audio = GameAudio()
+        val audio = GameAudio(applicationContext)
         val state = GameState()
         val engine = GameEngine(audio) { /* saving is done from the UI layer */ }
 
@@ -84,6 +91,18 @@ class MainActivity : ComponentActivity() {
         if (hasFocus) hideSystemUi()
     }
 
+    private fun applyCutoutMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val lp = window.attributes
+            lp.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            window.attributes = lp
+        }
+    }
+
     private fun hideSystemUi() {
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         controller.hide(WindowInsetsCompat.Type.systemBars())
@@ -92,7 +111,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Overlay { NONE, PAUSE, SETTINGS, SHOP, ACHIEVEMENTS }
+private enum class Overlay { NONE, PAUSE, SETTINGS, SHOP, ACHIEVEMENTS, SPRITES }
 
 @Composable
 fun DinoRunnerApp(
@@ -106,7 +125,7 @@ fun DinoRunnerApp(
     var frameTick by remember { mutableLongStateOf(0L) }
     var overlay by remember { mutableStateOf(Overlay.NONE) }
 
-    // display cutout (notch) insets, so HUD text is never hidden
+    // Display cutout (notch) insets. Read reactively so rotation updates them live.
     val density = LocalDensity.current
     val layoutDir = LocalLayoutDirection.current
     val cutout = WindowInsets.displayCutout
@@ -147,33 +166,26 @@ fun DinoRunnerApp(
         saveNow()
     }
 
-    // Fixed-timestep loop. It sleeps completely while nothing is animating
-    // (home, pause, menus), so the idle game costs ~0 CPU/GPU and battery.
+    // Game loop. Clamped variable timestep so movement is smooth at the display
+    // refresh rate (90/120Hz) and input is applied with minimal latency.
     LaunchedEffect(Unit) {
-        val stepNs = 1_000_000_000L / 60L
         var lastNs = 0L
-        var acc = 0L
         while (true) {
             if (state.phase != GamePhase.RUNNING && !state.hasActiveEffects()) {
-                snapshotFlow { state.phase }.first { it == GamePhase.RUNNING }
-                lastNs = 0L
-                acc = 0L
+                // Sleep until the game starts running; sync clock so first frame doesn't stutter.
+                snapshotFlow { state.phase }.first { it == GamePhase.RUNNING || state.hasActiveEffects() }
+                lastNs = withFrameNanos { it }
+                // fall through to render one frame immediately
             }
             val now = withFrameNanos { it }
             if (lastNs == 0L) {
                 lastNs = now
-                continue
             }
-            var delta = now - lastNs
-            if (delta > 100_000_000L) delta = 100_000_000L // clamp big gaps
+            var dtNs = now - lastNs
+            if (dtNs > 50_000_000L) dtNs = 50_000_000L // clamp big gaps (max 50ms)
             lastNs = now
-            acc += delta
-            var steps = 0
-            while (acc >= stepNs && steps < 5) {
-                engine.update(state, 1f / 60f)
-                acc -= stepNs
-                steps++
-            }
+            val dtSec = dtNs.toFloat() / 1_000_000_000f
+            engine.update(state, dtSec)
             frameTick = now
         }
     }
@@ -199,7 +211,7 @@ fun DinoRunnerApp(
             .fillMaxSize()
             .background(DinoUi.Paper)
     ) {
-        // ---- game canvas (only redraws when the loop ticks or a redraw is requested)
+        // ---- game canvas: full-bleed, draws edge-to-edge under the cutout
         Canvas(modifier = Modifier.fillMaxSize()) {
             val t = frameTick
             val r = state.redrawTick
@@ -218,22 +230,21 @@ fun DinoRunnerApp(
             }
         }
 
-        // ---- UI layer, kept clear of the display cutout
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.displayCutout)
-        ) {
+        // ---- UI layer: backgrounds/scrims stay full-bleed; only interactive/readable
+        // items are padded clear of the display cutout.
+        Box(modifier = Modifier.fillMaxSize()) {
             if (state.phase == GamePhase.RUNNING && overlay == Overlay.NONE) {
                 PauseButton(
                     onClick = { pauseGame() },
                     modifier = Modifier
                         .align(Alignment.TopStart)
+                        .windowInsetsPadding(WindowInsets.displayCutout)
                         .padding(start = 16.dp, top = 12.dp)
                 )
                 Box(
                     modifier = Modifier
                         .align(if (state.settings.leftHanded) Alignment.BottomStart else Alignment.BottomEnd)
+                        .windowInsetsPadding(WindowInsets.displayCutout)
                         .padding(start = 28.dp, end = 28.dp, bottom = 20.dp)
                 ) {
                     ControlButtons(
@@ -249,6 +260,26 @@ fun DinoRunnerApp(
             if (overlay == Overlay.NONE) {
                 when (state.phase) {
                     GamePhase.READY -> HomeScreen(
+                        selectedDifficulty = state.settings.difficulty,
+                        bestScore = state.bestForCurrent(),
+                        onToggleDifficulty = {
+                            val order = Balance.Difficulty.entries
+                            val cur = state.settings.difficulty
+                            var idx = (order.indexOf(cur) + 1) % order.size
+                            var next = order[idx]
+                            val bestNormal = state.bestByDifficulty[Balance.Difficulty.NORMAL] ?: 0
+                            val bestHard = state.bestByDifficulty[Balance.Difficulty.HARD] ?: 0
+                            var guard = 0
+                            while (!Balance.isDifficultyUnlocked(next, bestNormal, bestHard) && guard < 8) {
+                                idx = (idx + 1) % order.size
+                                next = order[idx]
+                                guard++
+                            }
+                            state.settings = state.settings.copy(difficulty = next)
+                            state.speed = state.tuning().startSpeed
+                            state.requestRedraw()
+                            saveNow()
+                        },
                         onPlay = {
                             engine.startOrRestart(state)
                             saveNow()
@@ -259,13 +290,16 @@ fun DinoRunnerApp(
                     )
                     GamePhase.GAME_OVER -> GameOverOverlay(
                         score = state.score,
-                        best = state.highScore,
+                        best = state.bestForCurrent(),
                         coinsRun = state.coinsRun,
                         onRestart = {
                             engine.startOrRestart(state)
                             saveNow()
                         },
-                        onHome = { engine.goHome(state) }
+                        onHome = {
+                            engine.goHome(state)
+                            saveNow()
+                        }
                     )
                     else -> {}
                 }
@@ -290,18 +324,19 @@ fun DinoRunnerApp(
                     }
                 )
                 Overlay.SETTINGS -> SettingsPanel(
-                    settings = state.settings,
+                    state = state,
                     onChange = { newSettings ->
                         state.settings = newSettings
                         saveNow()
                     },
+                    onOpenSprites = { overlay = Overlay.SPRITES },
                     onClose = { closePanel() }
                 )
+                Overlay.SPRITES -> SpriteGalleryPanel(onClose = { overlay = Overlay.SETTINGS })
                 Overlay.SHOP -> ShopPanel(
                     state = state,
                     onBuy = { skin ->
                         engine.buySkin(state, skin)
-                        state.uiTick++
                         state.requestRedraw()
                         saveNow()
                     },
@@ -311,12 +346,12 @@ fun DinoRunnerApp(
                     state = state,
                     onClaim = { id ->
                         engine.claimMission(state, id)
-                        state.uiTick++
+                        state.requestRedraw()
                         saveNow()
                     },
                     onClose = { closePanel() }
                 )
-                else -> {}
+                Overlay.NONE -> {}
             }
         }
     }

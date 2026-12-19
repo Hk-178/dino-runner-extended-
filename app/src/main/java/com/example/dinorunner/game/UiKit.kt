@@ -24,6 +24,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -228,6 +231,7 @@ fun PixelIcon(kind: PixelIconKind, color: Color, modifier: Modifier = Modifier) 
  * Press-and-hold button. Each button tracks its own pointer, so jump and duck
  * can be held at the same time. Release is also fired if the button leaves
  * composition while pressed (e.g. pause), so the dino never stays ducked.
+ * Pressed visuals are read in draw phase only to avoid per-press recomposition.
  */
 @Composable
 fun HoldButton(
@@ -236,32 +240,56 @@ fun HoldButton(
     onPressed: () -> Unit,
     onReleased: () -> Unit
 ) {
-    var pressed by remember { mutableStateOf(false) }
+    val buttonSize = size
+    val pressedState = remember { mutableStateOf(false) }
     val press by rememberUpdatedState(onPressed)
     val release by rememberUpdatedState(onReleased)
     DisposableEffect(Unit) {
-        onDispose { if (pressed) release() }
+        onDispose { if (pressedState.value) release() }
     }
-    val fill = if (pressed) DinoUi.Ink.copy(alpha = 0.9f) else DinoUi.Paper.copy(alpha = 0.6f)
-    val border = DinoUi.Ink.copy(alpha = 0.85f)
-    val iconColor = if (pressed) DinoUi.Paper else DinoUi.Ink
     Box(
         modifier = Modifier
             .size(size)
-            .pixelFrame(fill, border, 4.dp)
+            .drawBehind {
+                val pressed = pressedState.value
+                val fill = if (pressed) DinoUi.Ink.copy(alpha = 0.9f) else DinoUi.Paper.copy(alpha = 0.6f)
+                val border = DinoUi.Ink.copy(alpha = 0.85f)
+                val p = 4.dp.toPx()
+                val w = this.size.width
+                val h = this.size.height
+                drawRect(fill, Offset(p, p), Size(w - 2 * p, h - 2 * p))
+                drawRect(border, Offset(p, 0f), Size(w - 2 * p, p))
+                drawRect(border, Offset(p, h - p), Size(w - 2 * p, p))
+                drawRect(border, Offset(0f, p), Size(p, h - 2 * p))
+                drawRect(border, Offset(w - p, p), Size(p, h - 2 * p))
+            }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
-                    pressed = true
-                    press()
+                    if (!pressedState.value) {
+                        pressedState.value = true
+                        LatencyProbe.onTouchDown(kind.name)
+                        press()
+                    }
                     waitForUpOrCancellation()
-                    pressed = false
-                    release()
+                    if (pressedState.value) {
+                        pressedState.value = false
+                        release()
+                    }
                 }
             },
         contentAlignment = Alignment.Center
     ) {
-        PixelIcon(kind, iconColor, Modifier.size(size * 0.46f))
+        // Read pressed state in draw phase only (no recomposition on press).
+        Canvas(Modifier.size(buttonSize * 0.46f)) {
+            val iconColor = if (pressedState.value) DinoUi.Paper else DinoUi.Ink
+            val box = minOf(this.size.width, this.size.height)
+            when (kind) {
+                PixelIconKind.UP -> drawPixelGrid(ARROW_UP, iconColor, false, box)
+                PixelIconKind.DOWN -> drawPixelGrid(ARROW_UP, iconColor, true, box)
+                PixelIconKind.PAUSE -> drawPixelGrid(PAUSE_ICON, iconColor, false, box)
+            }
+        }
     }
 }
 
@@ -310,13 +338,19 @@ fun PanelScaffold(title: String, onClose: () -> Unit, content: @Composable Colum
             .pointerInput(Unit) { detectTapGestures { } }, // swallow taps behind the panel
         contentAlignment = Alignment.Center
     ) {
-        Column(
+        Box(
             modifier = Modifier
-                .fillMaxWidth(0.82f)
-                .fillMaxHeight(0.88f)
-                .pixelFrame(DinoUi.Paper, DinoUi.Ink)
-                .padding(18.dp)
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.displayCutout),
+            contentAlignment = Alignment.Center
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth(0.82f)
+                    .fillMaxHeight(0.88f)
+                    .pixelFrame(DinoUi.Paper, DinoUi.Ink)
+                    .padding(18.dp)
+            ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 PixelText(title, 14.sp, modifier = Modifier.weight(1f))
                 PixelButton("X", onClose, size = 10.sp)
@@ -325,6 +359,7 @@ fun PanelScaffold(title: String, onClose: () -> Unit, content: @Composable Colum
             Box(Modifier.fillMaxWidth().height(3.dp).background(DinoUi.Ink))
             Spacer(Modifier.height(12.dp))
             content()
+            }
         }
     }
 }

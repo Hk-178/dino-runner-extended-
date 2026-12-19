@@ -8,22 +8,22 @@ import androidx.compose.ui.geometry.Rect
 import kotlin.math.abs
 import kotlin.random.Random
 
-// --- Constants ---
-const val BASE_SPEED = 520f          // px/sec at start
+// --- Constants (sourced from Balance) ---
+const val BASE_SPEED = 520f          // fallback; actual start comes from Balance.tuning()
 const val MAX_SPEED = 1400f
-const val SPEED_GAIN = 0.18f         // px/sec per point
-const val GRAVITY = 2600f            // px/sec^2
-const val JUMP_VELOCITY = -1050f
-const val JUMP_HOLD_BOOST = -520f    // extra upward accel while holding (limited)
-const val JUMP_HOLD_MAX_MS = 180f
-const val FAST_FALL_VELOCITY = 1800f
-const val GROUND_HEIGHT = 90f
-const val DINO_X = 140f
-const val DINO_W = 72f
-const val DINO_H = 84f
-const val DINO_DUCK_H = 44f
-const val DINO_DUCK_W = 92f
-const val DAY_NIGHT_PERIOD = 700     // points
+const val SPEED_GAIN = 0.18f
+const val GRAVITY = Balance.GRAVITY
+const val JUMP_VELOCITY = Balance.JUMP_VELOCITY
+const val JUMP_HOLD_BOOST = Balance.JUMP_HOLD_BOOST
+const val JUMP_HOLD_MAX_MS = Balance.JUMP_HOLD_MAX_MS
+const val FAST_FALL_VELOCITY = Balance.FAST_FALL_VELOCITY
+const val GROUND_HEIGHT = Balance.GROUND_HEIGHT
+const val DINO_X = Balance.DINO_X
+const val DINO_W = Balance.DINO_W
+const val DINO_H = Balance.DINO_H
+const val DINO_DUCK_H = Balance.DINO_DUCK_H
+const val DINO_DUCK_W = Balance.DINO_DUCK_W
+const val DAY_NIGHT_PERIOD = Balance.DAY_NIGHT_PERIOD
 
 enum class GamePhase { READY, RUNNING, PAUSED, GAME_OVER }
 
@@ -120,7 +120,11 @@ val SKINS = listOf(
     SkinDef("classic", "Classic", 0, 0xFF535353, 0xFF7A7A7A, 0xFFFFFFFF),
     SkinDef("mint", "Mint", 150, 0xFF2E8B6E, 0xFF6FD6B3, 0xFFFFFFFF),
     SkinDef("blaze", "Blaze", 300, 0xFFD35400, 0xFFFFB070, 0xFFFFFFFF),
-    SkinDef("royal", "Royal", 500, 0xFF4A4FD6, 0xFF9AA0FF, 0xFFFFFFFF)
+    SkinDef("royal", "Royal", 500, 0xFF4A4FD6, 0xFF9AA0FF, 0xFFFFFFFF),
+    SkinDef("ghost", "Ghost", 700, 0xFFD8D8D8, 0xFFF5F5F5, 0xFF535353),
+    SkinDef("gold", "Gold", 900, 0xFFD4A017, 0xFFFFE082, 0xFF5A3A00),
+    SkinDef("neon", "Neon", 1200, 0xFF00C853, 0xFFB9F6CA, 0xFF003300),
+    SkinDef("lava", "Lava", 1500, 0xFFB71C1C, 0xFFFF7043, 0xFFFFF8E1)
 )
 
 fun defaultMissions(): MutableList<Mission> = mutableListOf(
@@ -135,7 +139,8 @@ data class GameSettings(
     val vibrationEnabled: Boolean = true,
     val buttonScale: Float = 1.0f, // 0.75 .. 1.4
     val leftHanded: Boolean = false, // false = controls bottom-right (default), true = bottom-left
-    val selectedSkin: String = "classic"
+    val selectedSkin: String = "classic",
+    val difficulty: Balance.Difficulty = Balance.Difficulty.NORMAL
 )
 
 data class World(
@@ -148,7 +153,7 @@ class GameState {
     // Snapshot state: anything the Compose UI must react to.
     var phase by mutableStateOf(GamePhase.READY)
     var settings by mutableStateOf(GameSettings())
-    var highScore by mutableIntStateOf(0)
+    var highScore by mutableIntStateOf(0) // legacy/global (kept for migration)
     var coinsBank by mutableIntStateOf(0)
     /** Bumped when non-observable data (skins, missions) changes so panels refresh. */
     var uiTick by mutableIntStateOf(0)
@@ -163,6 +168,14 @@ class GameState {
     val particles = mutableListOf<Particle>()
     val activePowers = mutableListOf<ActivePower>()
     val world = World()
+
+    // Per-difficulty best scores
+    val bestByDifficulty: MutableMap<Balance.Difficulty, Int> = mutableMapOf(
+        Balance.Difficulty.CHILL to 0,
+        Balance.Difficulty.NORMAL to 0,
+        Balance.Difficulty.HARD to 0,
+        Balance.Difficulty.INSANE to 0
+    )
 
     var score: Int = 0
     var scoreAccum: Float = 0f
@@ -193,7 +206,12 @@ class GameState {
 
     fun groundTop(): Float = world.groundY
 
+    fun tuning(): Balance.DiffTuning = Balance.tuning(settings.difficulty)
+    fun bestForCurrent(): Int = bestByDifficulty[settings.difficulty] ?: 0
+    fun coinMultiplier(): Float = settings.difficulty.coinMultiplier
+
     fun resetForRun() {
+        val t = tuning()
         phase = GamePhase.RUNNING
         dino.x = DINO_X
         dino.y = world.groundY - DINO_H
@@ -217,10 +235,10 @@ class GameState {
         coinsRun = 0
         distanceRun = 0f
         scroll = 0f
-        speed = BASE_SPEED
+        speed = t.startSpeed
         spawnCooldown = 800f
         coinCooldown = 1500f
-        powerCooldown = 8000f
+        powerCooldown = t.powerCooldownMs
         shakeMs = 0f
         flashMs = 0f
         milestoneBlinkMs = 0f
@@ -248,7 +266,7 @@ class GameState {
         score = 0
         scoreAccum = 0f
         scroll = 0f
-        speed = BASE_SPEED
+        speed = tuning().startSpeed
         nightFactor = 0f
         targetNight = 0f
         shakeMs = 0f

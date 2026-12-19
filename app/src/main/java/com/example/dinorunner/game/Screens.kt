@@ -13,17 +13,31 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 fun performHaptic(view: View) {
+    // Non-blocking: post off the touch critical path so input is never delayed.
     try {
-        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        view.post {
+            try {
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            } catch (_: Throwable) {
+            }
+        }
     } catch (_: Throwable) {
     }
 }
@@ -31,18 +45,31 @@ fun performHaptic(view: View) {
 /** Start screen shown over the idle dino. */
 @Composable
 fun HomeScreen(
+    selectedDifficulty: Balance.Difficulty,
+    bestScore: Int,
+    onToggleDifficulty: () -> Unit,
     onPlay: () -> Unit,
     onShop: () -> Unit,
     onAchievements: () -> Unit,
     onSettings: () -> Unit
 ) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.displayCutout),
+        contentAlignment = Alignment.Center
+    ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             PixelText("DINO RUNNER", 26.sp, align = TextAlign.Center)
             Spacer(Modifier.height(6.dp))
             PixelText("EXTENDED EDITION", 8.sp, DinoUi.Dim, align = TextAlign.Center)
-            Spacer(Modifier.height(24.dp))
-            PixelButton("PLAY", onPlay, filled = true, size = 16.sp, minWidth = 220.dp)
+            Spacer(Modifier.height(10.dp))
+            PixelText("BEST ${selectedDifficulty.label}  ${bestScore.toString().padStart(5, '0')}", 8.sp, DinoUi.Dim, align = TextAlign.Center)
+            Spacer(Modifier.height(18.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PixelButton("PLAY", onPlay, filled = true, size = 16.sp, minWidth = 180.dp)
+                PixelButton(selectedDifficulty.label, onToggleDifficulty, size = 8.sp, minWidth = 84.dp)
+            }
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PixelButton("SHOP", onShop, size = 9.sp, minWidth = 90.dp)
@@ -102,6 +129,41 @@ fun GameOverOverlay(
 }
 
 @Composable
+fun SpriteGalleryPanel(onClose: () -> Unit) {
+    PanelScaffold("SPRITES", onClose) {
+        Column(
+            modifier = Modifier.weight(1f).verticalScroll(androidx.compose.foundation.rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            for (skin in SKINS) {
+                val set = Sprites.get(skin)
+                PixelText(skin.name.uppercase(), 9.sp)
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SpritePreview(set.run1); SpritePreview(set.run2); SpritePreview(set.jump); SpritePreview(set.duck1); SpritePreview(set.dead)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            PixelText("OBSTACLES / FX", 9.sp)
+            val demo = Sprites.get(SKINS.first())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                SpritePreview(demo.cactusSmall); SpritePreview(demo.cactusLarge); SpritePreview(demo.bird1); SpritePreview(demo.bird2); SpritePreview(demo.cloud)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpritePreview(bmp: android.graphics.Bitmap) {
+    androidx.compose.foundation.Canvas(Modifier.size(48.dp)) {
+        drawIntoCanvas { c ->
+            val p = android.graphics.Paint().apply { isFilterBitmap = false; isAntiAlias = false }
+            val dst = android.graphics.RectF(0f, 0f, size.width, size.height)
+            c.nativeCanvas.drawBitmap(bmp, null, dst, p)
+        }
+    }
+}
+@Composable
 private fun CenteredCard(content: @Composable () -> Unit) {
     Box(
         modifier = Modifier
@@ -110,13 +172,20 @@ private fun CenteredCard(content: @Composable () -> Unit) {
             .pointerInput(Unit) { detectTapGestures { } },
         contentAlignment = Alignment.Center
     ) {
-        Column(
+        Box(
             modifier = Modifier
-                .pixelFrame(DinoUi.Paper, DinoUi.Ink)
-                .padding(horizontal = 30.dp, vertical = 22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.displayCutout),
+            contentAlignment = Alignment.Center
         ) {
-            content()
+            Column(
+                modifier = Modifier
+                    .pixelFrame(DinoUi.Paper, DinoUi.Ink)
+                    .padding(horizontal = 30.dp, vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                content()
+            }
         }
     }
 }

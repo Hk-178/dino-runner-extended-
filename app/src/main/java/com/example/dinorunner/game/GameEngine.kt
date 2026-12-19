@@ -62,6 +62,7 @@ class GameEngine(
             d.jumpHoldMs = 0f
             extraJumpUsed = false
             spawnDust(state, d.x + d.width * 0.4f, state.groundTop(), 5)
+            LatencyProbe.onApplied("JUMP")
             audio.jump(state.settings.soundEnabled)
             haptic(state)
         } else if (!d.onGround && state.hasPower(PowerUpType.DOUBLE_JUMP) && !extraJumpUsed) {
@@ -70,6 +71,7 @@ class GameEngine(
             d.jumpHoldMs = 0f
             extraJumpUsed = true
             spawnSparkle(state, d.x + d.width / 2f, d.y + d.height / 2f, 0xFF7CFFB2)
+            LatencyProbe.onApplied("DOUBLE_JUMP")
             audio.jump(state.settings.soundEnabled)
             haptic(state)
         }
@@ -82,6 +84,7 @@ class GameEngine(
             // fast fall
             d.vy = max(d.vy, FAST_FALL_VELOCITY)
             d.jumpHeld = false
+            LatencyProbe.onApplied("FAST_FALL")
         } else {
             if (!d.ducking) {
                 audio.duck(state.settings.soundEnabled)
@@ -89,6 +92,7 @@ class GameEngine(
             }
             d.ducking = true
             applyDuckSize(state)
+            LatencyProbe.onApplied("DUCK")
         }
     }
 
@@ -236,7 +240,7 @@ class GameEngine(
             spawnObstacle(state)
             val gap = minGap(state)
             // convert gap to time; add randomness
-            val extra = Random.nextFloat() * gap * 0.6f
+            val extra = Random.nextFloat() * state.tuning().gapRandomPx
             state.spawnCooldown = ((gap + extra) / speed) * 1000f
         }
 
@@ -247,7 +251,8 @@ class GameEngine(
 
         if (state.powerCooldown <= 0f && state.activePowers.size < 2) {
             spawnPowerUp(state)
-            state.powerCooldown = 9000f + Random.nextFloat() * 7000f
+            val t = state.tuning()
+            state.powerCooldown = t.powerCooldownMs + Random.nextFloat() * 4000f
         }
     }
 
@@ -256,12 +261,13 @@ class GameEngine(
         val ground = state.groundTop()
         val r = Random.nextFloat()
         val allowBirds = state.score > 150
+        val birdChance = state.tuning().birdSpawnChance
         val type = when {
-            allowBirds && r < 0.22f -> ObstacleType.BIRD_LOW
-            allowBirds && r < 0.40f -> ObstacleType.BIRD_MID
-            allowBirds && r < 0.52f -> ObstacleType.BIRD_HIGH
-            r < 0.68f -> ObstacleType.SMALL_CACTUS
-            r < 0.86f -> ObstacleType.LARGE_CACTUS
+            allowBirds && r < birdChance * 0.42f -> ObstacleType.BIRD_LOW
+            allowBirds && r < birdChance * 0.78f -> ObstacleType.BIRD_MID
+            allowBirds && r < birdChance -> ObstacleType.BIRD_HIGH
+            r < birdChance + (1f - birdChance) * 0.35f -> ObstacleType.SMALL_CACTUS
+            r < birdChance + (1f - birdChance) * 0.72f -> ObstacleType.LARGE_CACTUS
             else -> ObstacleType.CACTUS_CLUSTER
         }
 
@@ -402,7 +408,8 @@ class GameEngine(
                 audio.milestone(state.settings.soundEnabled)
             }
             // speed ramp
-            state.speed = min(MAX_SPEED, BASE_SPEED + state.score * SPEED_GAIN)
+            val t = state.tuning()
+            state.speed = min(t.maxSpeed, t.startSpeed + state.score * t.speedGainPerPoint)
             // missions
             updateMission(state, "run500", state.score)
             updateMission(state, "score1000", state.score)
@@ -430,9 +437,11 @@ class GameEngine(
             val c = cit.next()
             if (overlaps(dRect, c.hitbox())) {
                 cit.remove()
-                state.coinsRun++
-                state.coinsBank++
-                state.totalCoinsCollected++
+                val gain = 1 // coin value
+                val scaled = max(1, kotlin.math.round(gain * state.coinMultiplier()).toInt())
+                state.coinsRun += scaled
+                state.coinsBank += scaled
+                state.totalCoinsCollected += scaled
                 updateMission(state, "coins50", state.totalCoinsCollected)
                 spawnSparkle(state, c.x, c.y, 0xFFFFD54F)
                 audio.coin(state.settings.soundEnabled)
@@ -504,7 +513,13 @@ class GameEngine(
         state.flashMs = 150f
         spawnHitBurst(state, state.dino.x + state.dino.width / 2f, state.dino.y + state.dino.height / 2f)
         audio.hit(state.settings.soundEnabled)
-        if (state.score > state.highScore) state.highScore = state.score
+        val diff = state.settings.difficulty
+        val prevBest = state.bestByDifficulty[diff] ?: 0
+        if (state.score > prevBest) {
+            state.bestByDifficulty[diff] = state.score
+        }
+        val globalBest = state.bestByDifficulty.values.maxOrNull() ?: 0
+        if (globalBest > state.highScore) state.highScore = globalBest
         onSave(state)
     }
 

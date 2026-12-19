@@ -123,10 +123,12 @@ fun AchievementsPanel(state: GameState, onClaim: (String) -> Unit, onClose: () -
 
 @Composable
 fun SettingsPanel(
-    settings: GameSettings,
+    state: GameState,
     onChange: (GameSettings) -> Unit,
+    onOpenSprites: () -> Unit,
     onClose: () -> Unit
 ) {
+    val settings = state.settings
     PanelScaffold("SETTINGS", onClose) {
         Column(
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
@@ -152,6 +154,30 @@ fun SettingsPanel(
                     onMinus = { onChange(settings.copy(buttonScale = stepScale(settings.buttonScale, -0.1f))) },
                     onPlus = { onChange(settings.copy(buttonScale = stepScale(settings.buttonScale, 0.1f))) }
                 )
+            }
+            SettingRow("DIFFICULTY") {
+                val order = Balance.Difficulty.entries
+                PixelButton(
+                    text = settings.difficulty.label,
+                    onClick = {
+                        val cur = settings.difficulty
+                        var idx = (order.indexOf(cur) + 1) % order.size
+                        var next = order[idx]
+                        val bestNormal = state.bestByDifficulty[Balance.Difficulty.NORMAL] ?: 0
+                        val bestHard = state.bestByDifficulty[Balance.Difficulty.HARD] ?: 0
+                        var guard = 0
+                        while (!Balance.isDifficultyUnlocked(next, bestNormal, bestHard) && guard < 8) {
+                            idx = (idx + 1) % order.size
+                            next = order[idx]
+                            guard++
+                        }
+                        onChange(settings.copy(difficulty = next))
+                    },
+                    minWidth = 96.dp
+                )
+            }
+            SettingRow("SPRITES") {
+                PixelButton("VIEW", onOpenSprites, minWidth = 96.dp)
             }
         }
     }

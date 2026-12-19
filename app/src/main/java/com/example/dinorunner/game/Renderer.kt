@@ -18,6 +18,9 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+private val spritePaint = android.graphics.Paint().apply { isFilterBitmap = false; isAntiAlias = false }
+private val spriteDst = android.graphics.RectF()
+
 fun DrawScope.renderGame(state: GameState) {
     val w = size.width
     val h = size.height
@@ -76,6 +79,10 @@ fun DrawScope.renderGame(state: GameState) {
 
     // dino
     drawDino(state)
+    if (LatencyProbe.pendingDraw) {
+        val d = state.dino
+        if (!d.onGround || d.ducking) LatencyProbe.onDrawIfPending(if (d.ducking) "DUCK" else "JUMP")
+    }
 
     // particles
     for (p in state.particles) {
@@ -174,10 +181,15 @@ private fun DrawScope.drawCloud(x: Float, y: Float, scale: Float, color: Color) 
 private fun DrawScope.drawDino(state: GameState) {
     val d = state.dino
     val skin = state.currentSkin()
-    val body = Color(skin.body)
-    val belly = Color(skin.belly)
-    val eye = Color(skin.eye)
-
+    val set = Sprites.get(skin)
+    val bmp = when {
+        d.dead -> set.dead
+        d.ducking && d.onGround -> if (d.legFrame == 0) set.duck1 else set.duck2
+        d.ducking && !d.onGround -> set.duck1
+        !d.onGround -> set.jump
+        state.phase == GamePhase.READY && ((System.currentTimeMillis() / 500) % 6 == 0L) -> set.blink
+        else -> if (d.legFrame == 0) set.run1 else set.run2
+    }
     // shield glow
     if (state.hasPower(PowerUpType.SHIELD)) {
         drawRoundRect(
@@ -194,78 +206,10 @@ private fun DrawScope.drawDino(state: GameState) {
             style = Stroke(width = 2.5f)
         )
     }
-
-    if (d.ducking) {
-        // ducking dino: wider, shorter
-        val x = d.x
-        val y = d.y
-        val w = d.width
-        val h = d.height
-        // body
-        drawRoundRect(body, topLeft = Offset(x, y + h * 0.15f), size = Size(w * 0.85f, h * 0.65f), cornerRadius = CornerRadius(8f, 8f))
-        // head/snout
-        drawRoundRect(body, topLeft = Offset(x + w * 0.55f, y), size = Size(w * 0.45f, h * 0.55f), cornerRadius = CornerRadius(6f, 6f))
-        // eye
-        drawRect(eye, topLeft = Offset(x + w * 0.82f, y + h * 0.12f), size = Size(4f, 4f))
-        // mouth
-        drawLine(belly, Offset(x + w * 0.86f, y + h * 0.42f), Offset(x + w, y + h * 0.42f), 2f)
-        // tail
-        drawRoundRect(body, topLeft = Offset(x - 10f, y + h * 0.25f), size = Size(18f, h * 0.25f), cornerRadius = CornerRadius(4f, 4f))
-        // legs (short)
-        val legY = y + h * 0.75f
-        if (d.legFrame == 0) {
-            drawRect(body, topLeft = Offset(x + w * 0.2f, legY), size = Size(8f, h * 0.25f))
-            drawRect(body, topLeft = Offset(x + w * 0.55f, legY), size = Size(8f, h * 0.25f))
-        } else {
-            drawRect(body, topLeft = Offset(x + w * 0.28f, legY), size = Size(8f, h * 0.25f))
-            drawRect(body, topLeft = Offset(x + w * 0.48f, legY), size = Size(8f, h * 0.25f))
-        }
-        // belly stripe
-        drawRoundRect(belly.copy(alpha = 0.4f), topLeft = Offset(x + 10f, y + h * 0.45f), size = Size(w * 0.45f, h * 0.2f), cornerRadius = CornerRadius(4f, 4f))
-    } else {
-        val x = d.x
-        val y = d.y
-        val w = d.width
-        val h = d.height
-        // tail
-        drawRoundRect(body, topLeft = Offset(x - 8f, y + h * 0.35f), size = Size(16f, 14f), cornerRadius = CornerRadius(4f, 4f))
-        drawRoundRect(body, topLeft = Offset(x - 14f, y + h * 0.30f), size = Size(12f, 10f), cornerRadius = CornerRadius(3f, 3f))
-        // body
-        drawRoundRect(body, topLeft = Offset(x + 6f, y + h * 0.28f), size = Size(w * 0.62f, h * 0.42f), cornerRadius = CornerRadius(6f, 6f))
-        // neck
-        drawRect(body, topLeft = Offset(x + w * 0.48f, y + h * 0.12f), size = Size(w * 0.22f, h * 0.28f))
-        // head
-        drawRoundRect(body, topLeft = Offset(x + w * 0.45f, y), size = Size(w * 0.55f, h * 0.28f), cornerRadius = CornerRadius(5f, 5f))
-        // eye
-        drawRect(eye, topLeft = Offset(x + w * 0.78f, y + h * 0.07f), size = Size(5f, 5f))
-        drawRect(Color(0xFF222222), topLeft = Offset(x + w * 0.82f, y + h * 0.08f), size = Size(2f, 2f))
-        // mouth
-        drawLine(belly, Offset(x + w * 0.78f, y + h * 0.2f), Offset(x + w * 0.98f, y + h * 0.2f), 2f)
-        // arm
-        drawRoundRect(belly, topLeft = Offset(x + w * 0.52f, y + h * 0.48f), size = Size(14f, 6f), cornerRadius = CornerRadius(3f, 3f))
-        // legs
-        val legY = y + h * 0.68f
-        val legH = h * 0.32f
-        if (d.onGround) {
-            if (d.legFrame == 0) {
-                drawRect(body, topLeft = Offset(x + w * 0.22f, legY), size = Size(10f, legH))
-                drawRect(body, topLeft = Offset(x + w * 0.48f, legY + 6f), size = Size(10f, legH - 6f))
-                drawRect(body, topLeft = Offset(x + w * 0.18f, y + h - 4f), size = Size(16f, 4f))
-                drawRect(body, topLeft = Offset(x + w * 0.46f, y + h - 4f), size = Size(16f, 4f))
-            } else {
-                drawRect(body, topLeft = Offset(x + w * 0.22f, legY + 6f), size = Size(10f, legH - 6f))
-                drawRect(body, topLeft = Offset(x + w * 0.48f, legY), size = Size(10f, legH))
-                drawRect(body, topLeft = Offset(x + w * 0.18f, y + h - 4f), size = Size(16f, 4f))
-                drawRect(body, topLeft = Offset(x + w * 0.46f, y + h - 4f), size = Size(16f, 4f))
-            }
-        } else {
-            // jump pose
-            drawRect(body, topLeft = Offset(x + w * 0.22f, legY), size = Size(10f, legH - 6f))
-            drawRect(body, topLeft = Offset(x + w * 0.50f, legY + 4f), size = Size(10f, legH - 10f))
-        }
-        // belly
-        drawRoundRect(belly.copy(alpha = 0.35f), topLeft = Offset(x + 14f, y + h * 0.42f), size = Size(w * 0.35f, h * 0.18f), cornerRadius = CornerRadius(4f, 4f))
-    }
+    // draw sprite bitmap (nearest-neighbor)
+    val paint = spritePaint
+    spriteDst.set(d.x - 10f, d.y - 6f, d.x + d.width + 10f, d.y + d.height + 6f)
+    drawContext.canvas.nativeCanvas.drawBitmap(bmp, null, spriteDst, paint)
 }
 
 private fun DrawScope.drawObstacle(o: Obstacle, night: Float) {

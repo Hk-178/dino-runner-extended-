@@ -11,12 +11,31 @@ android {
         applicationId = "com.example.dinorunner"
         minSdk = 24
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
+    }
+
+    signingConfigs {
+        create("release") {
+            val ksPath = System.getenv("DINO_KEYSTORE_PATH") ?: (findProperty("DINO_KEYSTORE_PATH") as String?)
+            val ksPass = System.getenv("DINO_KEYSTORE_PASSWORD") ?: (findProperty("DINO_KEYSTORE_PASSWORD") as String?)
+            val keyAliasVal = System.getenv("DINO_KEY_ALIAS") ?: (findProperty("DINO_KEY_ALIAS") as String?)
+            val keyPass = System.getenv("DINO_KEY_PASSWORD") ?: (findProperty("DINO_KEY_PASSWORD") as String?)
+            if (ksPath != null) {
+                storeFile = file(ksPath)
+                storePassword = ksPass
+                keyAlias = keyAliasVal
+                keyPassword = keyPass
+            }
+        }
     }
 
     buildTypes {
         release {
+            val releaseSigning = signingConfigs.getByName("release")
+            if (releaseSigning.storeFile != null) {
+                signingConfig = releaseSigning
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

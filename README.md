@@ -20,7 +20,7 @@ An extended Chrome-Dino-style endless runner for Android (landscape), built with
 
 ## Install
 
-1. Download the APK from [`dist/`](dist/) (e.g. `DinoRunner-v1.1.apk`).
+1. Download the APK from [`dist/`](dist/) (e.g. `DinoRunner-v1.2.apk`).
 2. On your Android device, allow installs from unknown sources when prompted.
 3. Install and play (landscape).
 
