@@ -603,6 +603,8 @@ class GameEngine(
             4 -> castArrowStorm(state, lvl)
             else -> castTidalNova(state, lvl)
         }
+        state.totalSpellsCast++
+        updateAchievement(state, "spellcaster", state.totalSpellsCast)
         audio.powerUp(state.settings.soundEnabled)
         haptic(state)
     }
@@ -936,7 +938,12 @@ class GameEngine(
 
     private fun updateDayNight(state: GameState, dt: Float) {
         val cycle = state.score % (DAY_NIGHT_PERIOD * 2)
+        val wasNight = state.targetNight > 0.5f
         state.targetNight = if (cycle >= DAY_NIGHT_PERIOD) 1f else 0f
+        if (!wasNight && state.targetNight > 0.5f) {
+            state.totalNightCycles++
+            updateAchievement(state, "night_owl", state.totalNightCycles)
+        }
         val diff = state.targetNight - state.nightFactor
         if (abs(diff) > 0.001f) {
             state.nightFactor += diff.coerceIn(-dt * 0.35f, dt * 0.35f)
@@ -1226,6 +1233,8 @@ class GameEngine(
         }
         showToast(state, "BOUGHT: ${def.name}", 1800f)
         syncBookProgress(state)
+        val maxed = state.skills.count { it.learned && it.level >= SpellCatalog.MAX_LEVEL }
+        updateAchievement(state, "book_master", maxed)
         state.uiTick++
         onSave(state)
         return true

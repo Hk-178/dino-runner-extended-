@@ -143,6 +143,10 @@ object Balance {
     val ACH_SKILL_MASTER = listOf(1, 3, 6, 10, 18)                // total spell levels
     val ACH_COLLECTOR_CHARS = listOf(2, 4, 7, 10, 13)             // characters owned (v1.4)
     val ACH_UNLUCKY = listOf(5, 10, 50, 75, 100)                  // deaths with score < 100
+    val ACH_DIAMOND_HUNTER = listOf(1, 5, 15, 30, 60)             // lifetime diamonds collected
+    val ACH_SPELLCASTER = listOf(10, 30, 75, 150, 300)            // spells cast
+    val ACH_BOOK_MASTER = listOf(1, 2, 3, 4, 6)                   // spell books maxed
+    val ACH_NIGHT_OWL = listOf(5, 15, 40, 80, 150)                // night cycles survived
 
     fun isDifficultyUnlocked(d: Difficulty, bestNormal: Int, bestHard: Int): Boolean = when (d) {
         Difficulty.CHILL, Difficulty.NORMAL -> true

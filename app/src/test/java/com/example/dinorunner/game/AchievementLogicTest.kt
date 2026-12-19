@@ -89,6 +89,14 @@ class AchievementLogicTest {
         state.totalSkillLevels = 3
         state.ownedSkins = mutableSetOf("classic", "mint", "blaze")
         state.totalUnluckyDeaths = 5
+        state.totalDiamondsCollected = 1
+        state.totalSpellsCast = 10
+        state.totalNightCycles = 5
+        // book_master derives from maxed learned skills
+        repeat(1) {
+            val sk = state.skills.firstOrNull { it.id == SpellCatalog.SKILL_METEOR } ?: SkillState(SpellCatalog.SKILL_METEOR).also { state.skills.add(it) }
+            sk.learned = true; sk.level = SpellCatalog.MAX_LEVEL
+        }
         val announced = AchievementLogic.syncAll(state)
         assertEquals(ACHIEVEMENTS.size, announced.size)
         assertEquals(1234, state.achievementProgress("runner")!!.progress)
@@ -103,6 +111,10 @@ class AchievementLogicTest {
         assertEquals(3, state.achievementProgress("skill_master")!!.progress)
         assertEquals(3, state.achievementProgress("collector_chars")!!.progress)
         assertEquals(5, state.achievementProgress("unlucky")!!.progress)
+        assertEquals(1, state.achievementProgress("diamond_hunter")!!.progress)
+        assertEquals(10, state.achievementProgress("spellcaster")!!.progress)
+        assertEquals(1, state.achievementProgress("book_master")!!.progress)
+        assertEquals(5, state.achievementProgress("night_owl")!!.progress)
         assertTrue(AchievementLogic.syncAll(state).isEmpty())
     }
 

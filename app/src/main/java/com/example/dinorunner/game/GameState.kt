@@ -286,7 +286,11 @@ object AchievementLogic {
         "scholar" to state.totalBooksStudied,
         "skill_master" to state.totalSkillLevels,
         "collector_chars" to if (state.testUnlock) 0 else state.ownedSkins.size,
-        "unlucky" to state.totalUnluckyDeaths
+        "unlucky" to state.totalUnluckyDeaths,
+        "diamond_hunter" to state.totalDiamondsCollected,
+        "spellcaster" to state.totalSpellsCast,
+        "book_master" to state.skills.count { it.learned && it.level >= SpellCatalog.MAX_LEVEL },
+        "night_owl" to state.totalNightCycles
     )
 
     fun claim(state: GameState, id: String, nowMs: Long = System.currentTimeMillis()): ClaimOutcome {
@@ -399,7 +403,11 @@ val ACHIEVEMENTS: List<AchievementDef> = listOf(
     AchievementDef("scholar", "Scholar", "Spell books owned", Balance.ACH_SCHOLAR),
     AchievementDef("skill_master", "Skill Master", "Total spell levels", Balance.ACH_SKILL_MASTER),
     AchievementDef("collector_chars", "Character Collector", "Characters owned", Balance.ACH_COLLECTOR_CHARS),
-    AchievementDef("unlucky", "Unlucky As Hell", "Die with score under 100", Balance.ACH_UNLUCKY)
+    AchievementDef("unlucky", "Unlucky As Hell", "Die with score under 100", Balance.ACH_UNLUCKY),
+    AchievementDef("diamond_hunter", "Diamond Hunter", "Diamonds collected", Balance.ACH_DIAMOND_HUNTER),
+    AchievementDef("spellcaster", "Spellcaster", "Spells cast", Balance.ACH_SPELLCASTER),
+    AchievementDef("book_master", "Book Master", "Spell books maxed", Balance.ACH_BOOK_MASTER),
+    AchievementDef("night_owl", "Night Owl", "Night cycles survived", Balance.ACH_NIGHT_OWL)
 )
 
 fun defaultAchievements(): MutableList<AchievementProgress> = ACHIEVEMENTS.map { AchievementProgress(it.id) }.toMutableList()
@@ -570,6 +578,9 @@ class GameState {
     var totalBooksStudied: Int = 0
     var totalSkillLevels: Int = 0
     var totalUnluckyDeaths: Int = 0
+    var totalDiamondsCollected: Int = 0
+    var totalSpellsCast: Int = 0
+    var totalNightCycles: Int = 0
 
     fun groundTop(): Float = world.groundY
 
