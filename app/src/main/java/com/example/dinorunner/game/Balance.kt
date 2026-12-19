@@ -114,6 +114,7 @@ object Balance {
     val ACH_ARCHER = listOf(5, 20, 60, 140, 300)                  // arrows fired
     val ACH_SCHOLAR = listOf(1, 2, 4, 7, 10)                      // books studied
     val ACH_SKILL_MASTER = listOf(1, 2, 3, 4, 5)                  // skill levels total
+    val ACH_COLLECTOR_CHARS = listOf(2, 4, 7, 10, 13)             // characters owned (v1.4)
 
     fun isDifficultyUnlocked(d: Difficulty, bestNormal: Int, bestHard: Int): Boolean = when (d) {
         Difficulty.CHILL, Difficulty.NORMAL -> true

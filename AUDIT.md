@@ -23,8 +23,8 @@ Tracking/claim rules live in `AchievementLogic` (`GameState.kt`) and save encodi
 
 | Check | Test performed | Result | Bug found / fixed |
 |---|---|---|---|
-| Progress persistence after app kill | `SaveCodec` round-trip unit test; DataStore load/save code inspection; ON_PAUSE save hook; schema v4 migration save | Pass | Save now stores achievement history/notified flag; schema bumped 3 → 4 and old saves re-saved. |
-| CLAIM once only / reward correct | Unit test loops every achievement × every tier, asserts reward, bank delta, level, date/stat, then taps claim again | Pass (7 tests, 0 failures) | **Bug:** old `claimAchievement` called `syncAchievements()` first, which could fire unrelated toasts. **Fix:** claim now uses pure `AchievementLogic.claim`; no re-sync side effects, no double reward. |
+| Progress persistence after app kill | `SaveCodec` round-trip unit test; DataStore load/save code inspection; ON_PAUSE save hook; schema v4→v5 migration save | Pass | Save now stores achievement history/notified flag, character ids and per-book sprite variants; schema bumped 3 → 4 → 5 and older saves are re-saved. |
+| CLAIM once only / reward correct | Unit test loops every achievement × every tier, asserts reward, bank delta, level, date/stat, then taps claim again | Pass (11 tests, 0 failures) | **Bug:** old `claimAchievement` called `syncAchievements()` first, which could fire unrelated toasts. **Fix:** claim now uses pure `AchievementLogic.claim`; no re-sync side effects, no double reward. |
 | Toast once per earned level, in-run, no pause | Unit test for threshold crossing/same value/lower value; engine `updateAchievement` inspected | **Fixed** | **Bug:** `updateAchievement` showed toast on every subsequent event while a badge was claimable (toast timer kept resetting). **Fix:** `notifiedLevel` persisted per achievement; toast fires once per newly reached tier, including mid-run without pausing. |
 | 5-level set bonus + special frame | Unit test checks only 5th claim pays 500 set bonus once; collection reads `setBonusClaimed` | Pass | Legacy v1.3 saves already at level 5 receive the one-time bonus on next sync (`grantPendingSetBonuses`). |
 | All sets complete title | Unit test verifies `allSetsComplete` only after every achievement reaches L5; home title wired to same predicate | Pass | Title "LEGEND OF THE RUN" shown on start screen only when all sets are complete. |
@@ -37,6 +37,11 @@ Tracking/claim rules live in `AchievementLogic` (`GameState.kt`) and save encodi
 
 Command (proot Ubuntu toolchain): `gradle testDebugUnitTest`
 
-Result: **7 tests, 0 failures, 0 errors, 0 skipped** (`AchievementLogicTest`). Tests cover all achievement targets, monotonic progress, once-only toast announcements, once-only claim/reward, set bonus, title unlock, lifetime counter sync, legacy v1.3 decode, history/set-bonus round-trip and legacy maxed bonus migration.
+Result: **11 tests, 0 failures, 0 errors, 0 skipped** (`AchievementLogicTest` 8 + `BookArtTest` 3). Tests cover all 11 achievement targets (55 badges), monotonic progress, once-only toast announcements, once-only claim/reward, set bonus, title unlock, lifetime counter sync, legacy v1.3 decode, history/set-bonus round-trip, legacy maxed bonus migration, deterministic legacy book variants, even seeded variant distribution, and the full-unlock test build leaving `Character Collector` unearned.
 
-Note: no adb device/emulator is connected in this environment, so on-device kill/relaunch persistence and on-device UI flows could not be executed here; JVM tests + Gradle debug/release builds were used instead.
+## v1.4 Part 2 / Part 3 notes
+- **Characters:** 13 characters (8 migrated classic dinos + 5 original code-drawn pixel-art characters: Tabby Cat, T-Rex, Knight, Moon Knight, Web Slinger). External sprite sheets can be added via `assets/characters/manifest.json` (format and validation documented in `README.md`); nothing external is bundled in this release.
+- **Books:** 6 original code-drawn book sprites with persistent per-book variant (saved for both shop offers and library books; legacy saves derive a stable variant from the book id). Closed in shop, open + glow in Library, open + glow in the study reveal animation, and the opened sprite is the in-run Arrow button icon.
+- **`fulltest` build:** `FULL_UNLOCK = true` grants characters, coins, invincibility, maxed Arrow skill, all difficulties and a mastered book per variant, while explicitly skipping achievements/lifetime counters (covered by `BookArtTest.testUnlockDoesNotEarnCollectorCharsAchievement`). Normal `debug`/`release` builds keep `FULL_UNLOCK = false`.
+
+Note: no adb device/emulator is connected in this environment, so on-device kill/relaunch persistence and on-device UI flows could not be executed here; JVM tests + Gradle debug/release/fulltest builds were used instead.

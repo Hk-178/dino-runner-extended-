@@ -50,6 +50,17 @@ data class Dino(
         val insetY = height * 0.08f
         return Rect(x + insetX, y + insetY, x + width - insetX, y + height - insetY)
     }
+
+    /** Per-character tight hitbox (run vs duck) from the character manifest/catalog. */
+    fun hitbox(spec: CharacterSpec): Rect {
+        val b = if (ducking) spec.duckHitbox else spec.runHitbox
+        return Rect(
+            x + width * b.left,
+            y + height * b.top,
+            x + width * b.right,
+            y + height * b.bottom
+        )
+    }
 }
 
 data class Obstacle(
@@ -133,7 +144,8 @@ data class BookOffer(
     val id: String,
     val name: String,
     val price: Int = Balance.BOOK_PRICE,
-    val skillId: String = "arrow_from_god"
+    val skillId: String = "arrow_from_god",
+    val variant: Int = 0 // persistent book sprite variant (0 until BookArt.VARIANTS-1)
 )
 
 data class OwnedBook(
@@ -143,7 +155,8 @@ data class OwnedBook(
     var runsStudied: Int = 0, // coin-progress toward study
     var requiredRuns: Int = Balance.BOOK_STUDY_COINS,
     var studied: Boolean = false,
-    var revealed: Boolean = false
+    var revealed: Boolean = false,
+    val variant: Int = 0 // persistent book sprite variant carried from the shop offer
 )
 
 data class SkillState(
@@ -230,7 +243,8 @@ object AchievementLogic {
         "speed_demon" to state.totalNitroUses,
         "archer" to state.totalArrowsFired,
         "scholar" to state.totalBooksStudied,
-        "skill_master" to state.totalSkillLevels
+        "skill_master" to state.totalSkillLevels,
+        "collector_chars" to if (state.testUnlock) 0 else state.ownedSkins.size
     )
 
     fun claim(state: GameState, id: String, nowMs: Long = System.currentTimeMillis()): ClaimOutcome {
@@ -334,7 +348,8 @@ val ACHIEVEMENTS: List<AchievementDef> = listOf(
     AchievementDef("speed_demon", "Speed Demon", "Nitro uses", Balance.ACH_SPEED_DEMON),
     AchievementDef("archer", "Archer", "Arrows fired", Balance.ACH_ARCHER),
     AchievementDef("scholar", "Scholar", "Books studied", Balance.ACH_SCHOLAR),
-    AchievementDef("skill_master", "Skill Master", "Skill levels", Balance.ACH_SKILL_MASTER)
+    AchievementDef("skill_master", "Skill Master", "Skill levels", Balance.ACH_SKILL_MASTER),
+    AchievementDef("collector_chars", "Character Collector", "Characters owned", Balance.ACH_COLLECTOR_CHARS)
 )
 
 fun defaultAchievements(): MutableList<AchievementProgress> = ACHIEVEMENTS.map { AchievementProgress(it.id) }.toMutableList()
@@ -354,8 +369,22 @@ fun generateBookName(seed: Long, index: Int): String {
 
 fun generateShopBooks(seed: Long): MutableList<BookOffer> {
     val list = mutableListOf<BookOffer>()
-    for (i in 0 until Balance.BOOK_SHOP_SLOTS) {
-        list.add(BookOffer(id = "book_${seed}_$i", name = generateBookName(seed, i), skillId = "arrow_from_god"))
+    val variants = BookArt.VARIANTS
+    val slots = Balance.BOOK_SHOP_SLOTS
+    // Seeded rotation + even stride so every batch spreads across the sprite variants
+    // and never repeats inside one shop refresh (6 variants / 3 slots = stride 2).
+    val start = kotlin.random.Random(seed).nextInt(variants)
+    val stride = maxOf(1, variants / maxOf(1, slots))
+    for (i in 0 until slots) {
+        val variant = (start + i * stride) % variants
+        list.add(
+            BookOffer(
+                id = "book_${seed}_$i",
+                name = generateBookName(seed, i),
+                skillId = "arrow_from_god",
+                variant = variant
+            )
+        )
     }
     return list
 }
@@ -451,6 +480,19 @@ class GameState {
     var shopBooks: MutableList<BookOffer> = mutableListOf()
     var library: MutableList<OwnedBook> = mutableListOf()
 
+    // debug overlay (v1.4): draw run/duck hitboxes during a run
+    var debugHitboxes: Boolean = false
+
+    // non-persisted: true only in the FULL_UNLOCK test build (keeps collector_chars unearned)
+    var testUnlock: Boolean = false
+
+    // v1.4 skill reveal animation (book sprite opens -> arrow skill milestone)
+    var revealMs: Float = 0f
+    var revealVariant: Int = 0
+    var revealLevel: Int = 0
+    var revealMastered: Boolean = false
+    var revealBookName: String = ""
+
     // stats (lifetime)
     var birdsDodgedRun: Int = 0
     var totalBirdsDodged: Int = 0
@@ -509,6 +551,7 @@ class GameState {
         nitroEaseMs = 0f
         toastText = ""
         toastMs = 0f
+        revealMs = 0f
         enemies.clear()
         arrows.clear()
         enemySpawnCooldown = 2500f
@@ -548,6 +591,7 @@ class GameState {
         nitroEaseMs = 0f
         toastText = ""
         toastMs = 0f
+        revealMs = 0f
         enemies.clear()
         arrows.clear()
         enemyWarnMs = 0f
@@ -563,7 +607,7 @@ class GameState {
     fun hasActiveEffects(): Boolean =
         shakeMs > 0f || flashMs > 0f || milestoneBlinkMs > 0f ||
             particles.isNotEmpty() || abs(nightFactor - targetNight) > 0.001f ||
-            toastMs > 0f || arrowFlashMs > 0f || arrows.isNotEmpty()
+            toastMs > 0f || arrowFlashMs > 0f || arrows.isNotEmpty() || revealMs > 0f
 
     fun ensureWorld(w: Float, h: Float) {
         if (world.width == w && world.height == h) return
@@ -612,13 +656,20 @@ class GameState {
         return m
     }
     fun scoreMultiplier(): Float = if (nitroMs > 0f) Balance.NITRO_SCORE_MULT else 1f
+    /** Legacy palette-skin accessor kept for the classic dino sprites. */
     fun currentSkin(): SkinDef = SKINS.find { it.id == settings.selectedSkin } ?: SKINS.first()
+
+    /** Active character (one of the 8 classic dino skins or a v1.4 original character). */
+    fun currentCharacter(): CharacterSpec = CharacterCatalog.byId(settings.selectedSkin)
 
     fun achievementDef(id: String): AchievementDef? = ACHIEVEMENTS.find { it.id == id }
     fun achievementProgress(id: String): AchievementProgress? = achievements.find { it.id == id }
 
     fun skill(id: String): SkillState? = skills.find { it.id == id }
     fun arrowSkill(): SkillState? = skill("arrow_from_god")
+
+    /** Book sprite variant used for the in-run skill button: the first mastered book, else 0. */
+    fun skillBookVariant(): Int = library.firstOrNull { it.revealed }?.variant ?: 0
     fun arrowVolleyCount(): Int {
         val lvl = arrowSkill()?.level ?: 0
         return when {

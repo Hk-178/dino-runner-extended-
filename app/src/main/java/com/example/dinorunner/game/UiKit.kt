@@ -362,8 +362,13 @@ private fun SkillButton(state: GameState, size: androidx.compose.ui.unit.Dp, onC
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            PixelText("ARW", 7.sp, if (ready) DinoUi.Ink else DinoUi.Dim)
-            PixelText("L${state.arrowSkill()?.level ?: 0}", 6.sp, DinoUi.Dim)
+            BookSprite(
+                variant = state.skillBookVariant(),
+                open = true,
+                glow = ready,
+                size = if (size.value >= 50f) 28.dp else 22.dp
+            )
+            PixelText("L${state.arrowSkill()?.level ?: 0}", 6.sp, if (ready) DinoUi.Ink else DinoUi.Dim)
         }
         if (!ready) {
             val frac = (cd / maxCd).coerceIn(0f, 1f)

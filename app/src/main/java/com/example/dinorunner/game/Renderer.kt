@@ -305,17 +305,52 @@ private fun DrawScope.drawEnemyWarning(state: GameState) {
 
 private fun DrawScope.drawDino(state: GameState) {
     val d = state.dino
-    val skin = state.currentSkin()
-    val set = Sprites.get(skin)
-    val bmp = when {
-        d.dead -> set.dead
-        d.ducking && d.onGround -> if (d.legFrame == 0) set.duck1 else set.duck2
-        d.ducking && !d.onGround -> set.duck1
-        !d.onGround -> set.jump
-        state.phase == GamePhase.READY && ((System.currentTimeMillis() / 500) % 6 == 0L) -> set.blink
-        else -> if (d.legFrame == 0) set.run1 else set.run2
+    val spec = state.currentCharacter()
+    val frames = CharacterSprites.frames(spec)
+    val nowMs = System.currentTimeMillis()
+    val bmp: android.graphics.Bitmap = when {
+        d.dead -> frames.dead
+        d.ducking -> {
+            val list = frames.duck
+            if (d.onGround) list[d.legFrame % list.size] else list.first()
+        }
+        !d.onGround -> frames.jump
+        state.phase == GamePhase.READY -> {
+            val list = frames.idle
+            val step = (1000f / frames.idleFps.coerceAtLeast(1f)).toLong()
+            list[((nowMs / step) % list.size).toInt()]
+        }
+        else -> {
+            val list = frames.run
+            list[d.legFrame % list.size]
+        }
     }
-    // shield glow
+
+    val left = d.x
+    val top = d.y
+    val right = d.x + d.width
+    val bottom = d.y + d.height
+    val cx = left + d.width / 2f
+    val cy = top + d.height / 2f
+    val pulse = (sin(nowMs * 0.012).toFloat() + 1f) * 0.5f
+
+    // ---- under-sprite auras (any character): shield, invincibility, nitro
+    if (state.invincibilityMs > 0f) {
+        val a = 0.16f + 0.10f * pulse
+        drawRoundRect(
+            color = Color(0xFFFFD54F).copy(alpha = a),
+            topLeft = Offset(left - 12f, top - 10f),
+            size = Size(d.width + 24f, d.height + 20f),
+            cornerRadius = CornerRadius(20f, 20f)
+        )
+        drawRoundRect(
+            color = Color(0xFFFFF176).copy(alpha = 0.75f + 0.25f * pulse),
+            topLeft = Offset(left - 12f, top - 10f),
+            size = Size(d.width + 24f, d.height + 20f),
+            cornerRadius = CornerRadius(20f, 20f),
+            style = Stroke(width = 3f)
+        )
+    }
     if (state.hasPower(PowerUpType.SHIELD)) {
         drawRoundRect(
             color = Color(0xFF64B5F6).copy(alpha = 0.25f),
@@ -331,10 +366,65 @@ private fun DrawScope.drawDino(state: GameState) {
             style = Stroke(width = 2.5f)
         )
     }
-    // draw sprite bitmap (nearest-neighbor)
-    val paint = spritePaint
-    spriteDst.set(d.x - 10f, d.y - 6f, d.x + d.width + 10f, d.y + d.height + 6f)
-    drawContext.canvas.nativeCanvas.drawBitmap(bmp, null, spriteDst, paint)
+    if (state.nitroMs > 0f) {
+        drawRoundRect(
+            color = Color(0xFFFF7043).copy(alpha = 0.14f + 0.08f * pulse),
+            topLeft = Offset(left - 18f, top - 8f),
+            size = Size(d.width + 36f, d.height + 16f),
+            cornerRadius = CornerRadius(16f, 16f)
+        )
+        // trailing flame streaks to the left of the character
+        for (i in 0 until 5) {
+            val fy = top + d.height * (0.25f + i * 0.14f)
+            val len = 26f + 18f * ((sin(nowMs * 0.02 + i * 1.7).toFloat() + 1f) * 0.5f)
+            val col = if (i % 2 == 0) Color(0xFFFFB74D) else Color(0xFFFF7043)
+            drawLine(col.copy(alpha = 0.85f), Offset(left - 6f, fy), Offset(left - 6f - len, fy + 3f), strokeWidth = 4f)
+            drawLine(Color(0xFFFFF59D).copy(alpha = 0.7f), Offset(left - 4f, fy), Offset(left - 4f - len * 0.55f, fy + 2f), strokeWidth = 2f)
+        }
+    }
+
+    // ---- sprite: integer nearest-neighbor upscale for built-ins, feet anchored to hitbox bottom
+    val dst = spriteDst
+    if (!frames.preScaled) {
+        val k = max(1, ((d.height + 6f) / bmp.height).roundToInt())
+        val w = bmp.width * k
+        val h = bmp.height * k
+        dst.set(cx - w / 2f, bottom - h, cx + w / 2f, bottom)
+    } else {
+        val targetH = if (frames.displayHeight > 0) frames.displayHeight.toFloat() else d.height + 6f
+        val targetW = targetH * bmp.width / bmp.height
+        val ax = left + d.width * frames.pivotX
+        val anchorY = bottom
+        dst.set(ax - targetW * frames.pivotX, anchorY - targetH * frames.pivotY, ax + targetW * (1f - frames.pivotX), anchorY + targetH * (1f - frames.pivotY))
+    }
+    drawContext.canvas.nativeCanvas.drawBitmap(bmp, null, dst, spritePaint)
+
+    // ---- over-sprite effects: nitro embers + invincibility sparkles
+    if (state.nitroMs > 0f) {
+        for (i in 0 until 4) {
+            val t = ((nowMs + i * 170L) % 600L) / 600f
+            val fx = left + d.width * (0.2f + i * 0.2f)
+            val fy = top + d.height * (0.55f + 0.1f * sin(i * 2.1).toFloat()) - t * 22f
+            drawCircle(Color(0xFFFFF59D).copy(alpha = (1f - t) * 0.8f), radius = 3f, center = Offset(fx, fy))
+        }
+    }
+    if (state.invincibilityMs > 0f) {
+        for (i in 0 until 6) {
+            val ang = nowMs * 0.004f + i * (6.283f / 6f)
+            val sx = cx + kotlin.math.cos(ang).toFloat() * (d.width * 0.62f + 6f)
+            val sy = cy + sin(ang).toFloat() * (d.height * 0.60f + 4f)
+            val tw = 0.5f + 0.5f * sin(nowMs * 0.02 + i * 1.3).toFloat()
+            drawCircle(Color(0xFFFFF176).copy(alpha = 0.55f + 0.4f * tw), radius = 2.5f + tw * 1.5f, center = Offset(sx, sy))
+        }
+    }
+
+    // ---- debug hitbox overlay: green = collision box, red = per-character hitbox, cyan = drawn sprite
+    if (state.debugHitboxes) {
+        drawRect(Color(0xFF43A047), Offset(left, top), Size(d.width, d.height), style = Stroke(2f))
+        val hb = d.hitbox(spec)
+        drawRect(Color(0xFFE53935), Offset(hb.left, hb.top), Size(hb.width, hb.height), style = Stroke(3f))
+        drawRect(Color(0xFF00ACC1), Offset(dst.left, dst.top), Size(dst.width(), dst.height()), style = Stroke(2f))
+    }
 }
 
 private fun DrawScope.drawObstacle(o: Obstacle, night: Float) {

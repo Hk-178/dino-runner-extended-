@@ -128,6 +128,7 @@ class GameEngine(
 
     fun update(state: GameState, dtSec: Float) {
         // dtSec is clamped variable timestep (display refresh rate)
+        if (state.revealMs > 0f) state.revealMs = max(0f, state.revealMs - dtSec * 1000f)
         if (state.phase != GamePhase.RUNNING) {
             // still update particles/shake fade for polish on game over
             updateParticles(state, dtSec)
@@ -207,13 +208,16 @@ class GameEngine(
             d.onGround = false
         }
 
-        // leg animation
+        // run/duck animation, cadence synced to character fps and world speed
         if (d.onGround && !d.dead) {
+            val spec = state.currentCharacter()
+            val speedScale = (state.speed / 520f).coerceIn(0.75f, 2.0f)
+            val fps = (spec.runFps * speedScale).coerceAtLeast(4f)
+            val frameMs = 1000f / fps
             d.legTimer += dt * 1000f
-            val frameMs = max(60f, 140f - state.speed * 0.05f)
             if (d.legTimer >= frameMs) {
                 d.legTimer = 0f
-                d.legFrame = (d.legFrame + 1) % 2
+                d.legFrame = (d.legFrame + 1) % max(1, spec.runFrames)
             }
         }
     }
@@ -627,7 +631,8 @@ class GameEngine(
 
     private fun checkCollisions(state: GameState) {
         val d = state.dino
-        val dRect = d.hitbox()
+        // Per-character hitbox (tight around the art, same fair gameplay rules for every character).
+        val dRect = d.hitbox(state.currentCharacter())
 
         // coins
         val cit = state.coinsOnField.iterator()
@@ -859,7 +864,12 @@ class GameEngine(
         if (state.coinsBank < offer.price) return false
         if (state.library.any { it.id == offer.id }) return false
         state.coinsBank -= offer.price
-        state.library.add(OwnedBook(id = offer.id, name = offer.name, skillId = offer.skillId, requiredRuns = Balance.BOOK_STUDY_COINS))
+        state.library.add(
+            OwnedBook(
+                id = offer.id, name = offer.name, skillId = offer.skillId,
+                requiredRuns = Balance.BOOK_STUDY_COINS, variant = offer.variant
+            )
+        )
         state.shopBooks.removeAll { it.id == offer.id }
         state.uiTick++
         onSave(state)
@@ -891,6 +901,7 @@ class GameEngine(
         b.revealed = true
         val skill = state.arrowSkill()
         if (skill != null) {
+            var mastered = false
             if (!skill.learned) {
                 skill.learned = true
                 skill.level = 1
@@ -900,9 +911,16 @@ class GameEngine(
                 showToast(state, "ARROW LEVEL ${skill.level}!")
             } else {
                 val bonus = 120
+                mastered = true
                 grantCoins(state, bonus)
                 showToast(state, "MASTERED! +$bonus COINS")
             }
+            // v1.4 book-sprite reveal animation (sprite opens + glows, stays readable)
+            state.revealVariant = b.variant
+            state.revealLevel = skill.level
+            state.revealMastered = mastered
+            state.revealBookName = b.name
+            state.revealMs = 2200f
             state.totalBooksStudied++
             state.totalSkillLevels = (state.arrowSkill()?.level ?: 0)
             updateAchievement(state, "scholar", state.totalBooksStudied)
@@ -910,21 +928,30 @@ class GameEngine(
         }
     }
 
-    fun buySkin(state: GameState, skin: SkinDef): Boolean {
-        if (state.ownedSkins.contains(skin.id)) {
-            state.settings = state.settings.copy(selectedSkin = skin.id)
-            onSave(state)
+    /** Buys (if needed) and equips a character. Cosmetic only: no effect on physics or hitbox rules. */
+    fun buyOrEquipCharacter(state: GameState, spec: CharacterSpec): Boolean {
+        if (state.ownedSkins.contains(spec.id)) {
+            if (state.settings.selectedSkin != spec.id) {
+                state.settings = state.settings.copy(selectedSkin = spec.id)
+                state.uiTick++
+                onSave(state)
+            }
             return true
         }
-        if (state.coinsBank >= skin.price) {
-            state.coinsBank -= skin.price
-            state.ownedSkins.add(skin.id)
-            state.settings = state.settings.copy(selectedSkin = skin.id)
-            onSave(state)
-            return true
-        }
-        return false
+        if (state.coinsBank < spec.price) return false
+        state.coinsBank -= spec.price
+        state.ownedSkins.add(spec.id)
+        state.settings = state.settings.copy(selectedSkin = spec.id)
+        state.uiTick++
+        updateAchievement(state, "collector_chars", state.ownedSkins.size)
+        haptic(state)
+        onSave(state)
+        return true
     }
+
+    /** Legacy entry point kept for old callers; routes through the character flow. */
+    fun buySkin(state: GameState, skin: SkinDef): Boolean =
+        buyOrEquipCharacter(state, CharacterCatalog.byId(skin.id))
 
     private fun overlaps(a: androidx.compose.ui.geometry.Rect, b: androidx.compose.ui.geometry.Rect): Boolean {
         return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top

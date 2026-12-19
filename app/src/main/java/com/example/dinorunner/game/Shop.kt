@@ -29,80 +29,28 @@ import kotlin.math.roundToInt
 @Composable
 fun ShopPanel(
     state: GameState,
-    onBuySkin: (SkinDef) -> Unit,
+    onBuyCharacter: (CharacterSpec) -> Unit,
     onBuyInvincibility: () -> Unit,
     onBuyBook: (BookOffer) -> Unit,
     onClose: () -> Unit
 ) {
     state.uiTick
-    val tab = remember { mutableStateOf(0) } // 0 skins,1 items,2 books
+    val tab = remember { mutableStateOf(0) } // 0 characters, 1 items, 2 books
     PanelScaffold("SHOP", onClose) {
-        PixelText("COINS: ${state.coinsBank}", 11.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PixelText("COINS: ${state.coinsBank}", 11.sp, modifier = Modifier.weight(1f))
+        }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PixelButton("SKINS", { tab.value = 0 }, filled = tab.value == 0, size = 8.sp, minWidth = 84.dp)
+            PixelButton("CHARACTERS", { tab.value = 0 }, filled = tab.value == 0, size = 8.sp, minWidth = 100.dp)
             PixelButton("ITEMS", { tab.value = 1 }, filled = tab.value == 1, size = 8.sp, minWidth = 84.dp)
             PixelButton("BOOKS", { tab.value = 2 }, filled = tab.value == 2, size = 8.sp, minWidth = 84.dp)
         }
         Spacer(Modifier.height(10.dp))
         when (tab.value) {
-            0 -> SkinsTab(state, onBuySkin)
+            0 -> CharactersShopTab(state, onBuyCharacter)
             1 -> ItemsTab(state, onBuyInvincibility)
             else -> BooksTab(state, onBuyBook)
-        }
-    }
-}
-
-@Composable
-private fun androidx.compose.foundation.layout.ColumnScope.SkinsTab(state: GameState, onBuy: (SkinDef) -> Unit) {
-    LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = true), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        items(SKINS, key = { it.id }) { skin ->
-            val owned = state.ownedSkins.contains(skin.id)
-            val selected = state.settings.selectedSkin == skin.id
-            val affordable = state.coinsBank >= skin.price
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .pixelFrame(if (selected) DinoUi.Soft else DinoUi.Paper, DinoUi.Ink, 2.dp)
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    Modifier
-                        .size(34.dp)
-                        .background(Color(skin.body))
-                        .border(2.dp, DinoUi.Ink)
-                        .padding(6.dp)
-                        .background(Color(skin.belly))
-                )
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    PixelText(skin.name.uppercase(), 11.sp)
-                    Spacer(Modifier.height(4.dp))
-                    PixelText(
-                        when {
-                            selected -> "EQUIPPED"
-                            owned -> "OWNED"
-                            else -> "${skin.price} COINS"
-                        },
-                        8.sp,
-                        DinoUi.Dim
-                    )
-                }
-                PixelButton(
-                    text = when {
-                        selected -> "EQUIPPED"
-                        owned -> "EQUIP"
-                        affordable -> "BUY"
-                        else -> "LOCKED ${skin.price}"
-                    },
-                    onClick = { onBuy(skin) },
-                    filled = !selected && !owned && affordable,
-                    enabled = !selected && (owned || affordable),
-                    size = 9.sp,
-                    minWidth = 96.dp
-                )
-            }
         }
     }
 }
@@ -148,18 +96,23 @@ private fun androidx.compose.foundation.layout.ColumnScope.BooksTab(state: GameS
             Spacer(Modifier.height(6.dp))
         }
         val books = state.shopBooks.toList()
-        items(books.size, key = { books[it].id }) { i ->
+        items(books.size, key = { "shop_${books[it].id}" }) { i ->
             val b = books[i]
             val affordable = state.coinsBank >= b.price
             Row(
-                modifier = Modifier.fillMaxWidth().pixelFrame(DinoUi.Paper, DinoUi.Ink, 2.dp).padding(12.dp),
+                modifier = Modifier.fillMaxWidth().pixelFrame(DinoUi.Paper, DinoUi.Ink, 2.dp).padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                BookSprite(variant = b.variant, open = false, glow = false, size = 46.dp)
+                Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    PixelText(b.name.uppercase(), 9.sp)
+                    PixelText(b.name.uppercase(), 9.sp, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(4.dp))
-                    PixelText("MYSTERY SKILL  ${b.price}C", 7.sp, DinoUi.Dim)
+                    PixelText("${BookArt.label(b.variant)}  ${b.price}C", 7.sp, DinoUi.Dim)
+                    Spacer(Modifier.height(2.dp))
+                    PixelText("MYSTERY SKILL", 7.sp, DinoUi.Dim)
                 }
+                Spacer(Modifier.width(8.dp))
                 PixelButton(
                     text = if (affordable) "BUY ${b.price}" else "LOCKED ${b.price}",
                     onClick = { onBuyBook(b) },
@@ -179,7 +132,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.BooksTab(state: GameS
         if (lib.isEmpty()) {
             item { PixelText("NO BOOKS YET.", 7.sp, DinoUi.Dim) }
         } else {
-            items(lib.size, key = { lib[it].id }) { i ->
+            items(lib.size, key = { "lib_${lib[it].id}" }) { i ->
                 val b = lib[i]
                 val status = when {
                     b.revealed && b.studied -> "MASTERED"
@@ -190,12 +143,24 @@ private fun androidx.compose.foundation.layout.ColumnScope.BooksTab(state: GameS
                     modifier = Modifier.fillMaxWidth().pixelFrame(DinoUi.Soft, DinoUi.Ink, 2.dp).padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    BookSprite(
+                        variant = b.variant,
+                        open = b.revealed,
+                        glow = b.studied || b.revealed,
+                        size = 46.dp
+                    )
+                    Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        PixelText(b.name.uppercase(), 8.sp)
+                        PixelText(b.name.uppercase(), 8.sp, modifier = Modifier.fillMaxWidth())
                         Spacer(Modifier.height(4.dp))
                         PixelText(status, 7.sp, DinoUi.Dim)
+                        if (!b.studied) {
+                            Spacer(Modifier.height(4.dp))
+                            PixelProgress((b.runsStudied.toFloat() / b.requiredRuns.coerceAtLeast(1)).coerceIn(0f, 1f))
+                        }
                     }
-                    if (b.revealed) PixelText("OPEN", 8.sp, DinoUi.Dim)
+                    Spacer(Modifier.width(8.dp))
+                    PixelText(if (b.revealed) BookArt.label(b.variant) else "CLOSED", 6.sp, DinoUi.Dim)
                 }
             }
         }
@@ -298,7 +263,7 @@ fun SettingsPanel(
                         val bestNormal = state.bestByDifficulty[Balance.Difficulty.NORMAL] ?: 0
                         val bestHard = state.bestByDifficulty[Balance.Difficulty.HARD] ?: 0
                         var guard = 0
-                        while (!Balance.isDifficultyUnlocked(next, bestNormal, bestHard) && guard < 8) {
+                        while (!state.testUnlock && !Balance.isDifficultyUnlocked(next, bestNormal, bestHard) && guard < 8) {
                             idx = (idx + 1) % order.size
                             next = order[idx]
                             guard++

@@ -13,6 +13,7 @@ android {
         targetSdk = 37
         versionCode = 6
         versionName = "1.4"
+        buildConfigField("boolean", "FULL_UNLOCK", "false")
     }
 
     signingConfigs {
@@ -46,6 +47,15 @@ android {
         debug {
             isMinifyEnabled = false
         }
+        // Test-only build: everything unlocked (characters, coins, items, skill, books)
+        // EXCEPT achievements, which stay empty. Separate app id so it coexists with the normal app.
+        create("fulltest") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".fulltest"
+            versionNameSuffix = "-fulltest"
+            resValue("string", "app_name", "DinoRunner TEST")
+            buildConfigField("boolean", "FULL_UNLOCK", "true")
+        }
     }
 
     compileOptions {
@@ -55,6 +65,8 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
+        resValues = true
     }
 
     packaging {
@@ -69,7 +81,7 @@ android {
     }
 }
 
-tasks.matching { it.name.contains("checkDebugAarMetadata") || it.name.contains("checkReleaseAarMetadata") }.configureEach {
+tasks.matching { it.name.startsWith("check") && it.name.endsWith("AarMetadata") }.configureEach {
     enabled = false
 }
 

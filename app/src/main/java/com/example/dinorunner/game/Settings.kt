@@ -1,6 +1,7 @@
 package com.example.dinorunner.game
 
 import android.content.Context
+import com.example.dinorunner.BuildConfig
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
@@ -48,13 +49,16 @@ class GameRepository(private val context: Context) {
 
     suspend fun loadInto(state: GameState) {
         val prefs = context.gameDataStore.data.first()
+        // v1.4: optional external character sheets (no-op when assets/characters is absent).
+        CharacterCatalog.loadExternal(context)
         val legacyHigh = prefs[PrefKeys.HIGH_SCORE] ?: 0
         state.highScore = legacyHigh
         state.coinsBank = prefs[PrefKeys.COINS] ?: 0
         val owned = prefs[PrefKeys.OWNED_SKINS] ?: "classic"
-        state.ownedSkins = owned.split(",").filter { it.isNotBlank() }.toMutableSet()
-        if (state.ownedSkins.isEmpty()) state.ownedSkins.add("classic")
-        val selected = prefs[PrefKeys.SELECTED_SKIN] ?: "classic"
+        val legacyOwned = owned.split(",").filter { it.isNotBlank() }.toSet()
+        // Old 8 palette skin ids map 1:1 to classic characters; always include the free starter.
+        state.ownedSkins = CharacterCatalog.migrateOwned(legacyOwned)
+        val selected = CharacterCatalog.legacySkinId(prefs[PrefKeys.SELECTED_SKIN] ?: "classic")
         val diffName = prefs[PrefKeys.DIFFICULTY] ?: Balance.Difficulty.NORMAL.name
         val difficulty = runCatching { Balance.Difficulty.valueOf(diffName) }.getOrDefault(Balance.Difficulty.NORMAL)
         state.settings = GameSettings(
@@ -104,10 +108,47 @@ class GameRepository(private val context: Context) {
         migrateMissionsToAchievements(state)
         AchievementLogic.normalizeHistory(state)
 
+        // Full-unlock test build: everything unlocked except achievements (left at zero).
+        if (BuildConfig.FULL_UNLOCK) applyFullUnlock(state)
+
         // Ensure migrated bests/saves are persisted under the current schema.
-        if (prefs[PrefKeys.SCHEMA_VERSION] == null || (prefs[PrefKeys.SCHEMA_VERSION] ?: 0) < 4) {
+        if (prefs[PrefKeys.SCHEMA_VERSION] == null || (prefs[PrefKeys.SCHEMA_VERSION] ?: 0) < 5) {
             save(state)
         }
+    }
+
+    /**
+     * Test-build helper (BuildConfig.FULL_UNLOCK only): grants all characters, coins,
+     * invincibility items, the maxed Arrow skill and one mastered book per sprite variant.
+     * Achievements and lifetime stat counters are deliberately left untouched.
+     */
+    private fun applyFullUnlock(state: GameState) {
+        state.testUnlock = true
+        state.coinsBank = maxOf(state.coinsBank, 99_999)
+        for (c in CharacterCatalog.all) state.ownedSkins.add(c.id)
+        state.invincibilityCount = maxOf(state.invincibilityCount, 99)
+        state.arrowSkill()?.let {
+            it.learned = true
+            it.level = 5
+        }
+        for (v in 0 until BookArt.VARIANTS) {
+            val id = "fulltest_book_$v"
+            if (state.library.none { it.id == id }) {
+                state.library.add(
+                    OwnedBook(
+                        id = id,
+                        name = generateBookName(9000L, v),
+                        skillId = "arrow_from_god",
+                        runsStudied = Balance.BOOK_STUDY_COINS,
+                        requiredRuns = Balance.BOOK_STUDY_COINS,
+                        studied = true,
+                        revealed = true,
+                        variant = v
+                    )
+                )
+            }
+        }
+        state.shopBooks = generateShopBooks(9001L)
     }
 
     /** Call from the main thread: values are captured first, then written by DataStore off-thread. */
@@ -128,7 +169,7 @@ class GameRepository(private val context: Context) {
         val shopBooks = encodeShopBooks(state.shopBooks)
         val library = encodeLibrary(state.library)
         context.gameDataStore.edit { p ->
-            p[PrefKeys.SCHEMA_VERSION] = 4
+            p[PrefKeys.SCHEMA_VERSION] = 5
             p[PrefKeys.HIGH_SCORE] = maxOf(high, bestNormal)
             p[PrefKeys.BEST_CHILL] = bestChill
             p[PrefKeys.BEST_NORMAL] = bestNormal
@@ -195,7 +236,7 @@ class GameRepository(private val context: Context) {
     }
 
     private fun encodeShopBooks(list: List<BookOffer>): String =
-        list.joinToString("|") { "${it.id}~${it.name.replace("|"," ").replace("~"," ").replace(":"," ")}~${it.price}~${it.skillId}" }
+        list.joinToString("|") { "${it.id}~${it.name.replace("|"," ").replace("~"," ").replace(":"," ")}~${it.price}~${it.skillId}~${it.variant}" }
 
     private fun decodeShopBooks(s: String?, out: MutableList<BookOffer>) {
         if (s.isNullOrBlank()) return
@@ -203,13 +244,18 @@ class GameRepository(private val context: Context) {
         for (part in s.split("|")) {
             val f = part.split("~")
             if (f.size < 4) continue
-            out.add(BookOffer(id = f[0], name = f[1], price = f[2].toIntOrNull() ?: Balance.BOOK_PRICE, skillId = f[3]))
+            out.add(
+                BookOffer(
+                    id = f[0], name = f[1], price = f[2].toIntOrNull() ?: Balance.BOOK_PRICE, skillId = f[3],
+                    variant = f.getOrNull(4)?.toIntOrNull()?.coerceIn(0, BookArt.VARIANTS - 1) ?: BookArt.legacyVariant(f[0])
+                )
+            )
         }
     }
 
     private fun encodeLibrary(list: List<OwnedBook>): String =
         list.joinToString("|") { b ->
-            "${b.id}~${b.name.replace("|"," ").replace("~"," ").replace(":"," ")}~${b.skillId}~${b.runsStudied}~${b.requiredRuns}~${b.studied}~${b.revealed}"
+            "${b.id}~${b.name.replace("|"," ").replace("~"," ").replace(":"," ")}~${b.skillId}~${b.runsStudied}~${b.requiredRuns}~${b.studied}~${b.revealed}~${b.variant}"
         }
 
     private fun decodeLibrary(s: String?, out: MutableList<OwnedBook>) {
@@ -224,7 +270,8 @@ class GameRepository(private val context: Context) {
                     runsStudied = f[3].toIntOrNull() ?: 0,
                     requiredRuns = f[4].toIntOrNull() ?: Balance.BOOK_STUDY_COINS,
                     studied = f[5].toBooleanStrictOrNull() ?: false,
-                    revealed = f[6].toBooleanStrictOrNull() ?: false
+                    revealed = f[6].toBooleanStrictOrNull() ?: false,
+                    variant = f.getOrNull(7)?.toIntOrNull()?.coerceIn(0, BookArt.VARIANTS - 1) ?: BookArt.legacyVariant(f[0])
                 )
             )
         }

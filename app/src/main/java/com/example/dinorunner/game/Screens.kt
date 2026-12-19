@@ -51,6 +51,7 @@ fun HomeScreen(
     titleUnlocked: Boolean = false,
     onToggleDifficulty: () -> Unit,
     onPlay: () -> Unit,
+    onCharacters: () -> Unit,
     onShop: () -> Unit,
     onCollection: () -> Unit,
     onAchievements: () -> Unit,
@@ -82,12 +83,16 @@ fun HomeScreen(
                 PixelButton("PLAY", onPlay, filled = true, size = 16.sp, minWidth = 180.dp)
                 PixelButton(selectedDifficulty.label, onToggleDifficulty, size = 8.sp, minWidth = 84.dp)
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                PixelButton("SHOP", onShop, size = 8.sp, minWidth = 72.dp)
+                PixelButton("CHARACTERS", onCharacters, size = 8.sp, minWidth = 110.dp)
+                PixelButton("SHOP", onShop, size = 8.sp, minWidth = 76.dp)
                 PixelButton("COLLECTION", onCollection, size = 8.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 PixelButton("ACHIEVEMENTS", onAchievements, size = 8.sp)
-                PixelButton("SETTINGS", onSettings, size = 8.sp, minWidth = 72.dp)
+                PixelButton("SETTINGS", onSettings, size = 8.sp, minWidth = 96.dp)
             }
         }
     }

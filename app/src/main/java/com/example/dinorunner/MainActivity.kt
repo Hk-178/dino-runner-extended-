@@ -57,7 +57,10 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.dinorunner.game.AchievementsPanel
 import com.example.dinorunner.game.AchievementLogic
 import com.example.dinorunner.game.Balance
+import com.example.dinorunner.game.CharacterCatalog
+import com.example.dinorunner.game.CharactersPanel
 import com.example.dinorunner.game.CollectionPanel
+import com.example.dinorunner.game.SkillRevealOverlay
 import com.example.dinorunner.game.ControlButtons
 import com.example.dinorunner.game.DinoUi
 import com.example.dinorunner.game.GameAudio
@@ -125,7 +128,18 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Overlay { NONE, PAUSE, SETTINGS, SHOP, ACHIEVEMENTS, COLLECTION }
+/**
+ * Recomposition bridge for the in-run study reveal: ticks whenever [tick] changes
+ * (the game loop runs while revealMs > 0) without recomposing the rest of the screen.
+ */
+@Composable
+private fun RevealHost(state: GameState, tick: Long) {
+    if (state.revealMs > 0f && tick >= 0L) {
+        SkillRevealOverlay(state)
+    }
+}
+
+private enum class Overlay { NONE, PAUSE, SETTINGS, SHOP, ACHIEVEMENTS, COLLECTION, CHARACTERS }
 
 @Composable
 fun DinoRunnerApp(
@@ -290,7 +304,7 @@ fun DinoRunnerApp(
                             val bestNormal = state.bestByDifficulty[Balance.Difficulty.NORMAL] ?: 0
                             val bestHard = state.bestByDifficulty[Balance.Difficulty.HARD] ?: 0
                             var guard = 0
-                            while (!Balance.isDifficultyUnlocked(next, bestNormal, bestHard) && guard < 8) {
+                            while (!state.testUnlock && !Balance.isDifficultyUnlocked(next, bestNormal, bestHard) && guard < 8) {
                                 idx = (idx + 1) % order.size
                                 next = order[idx]
                                 guard++
@@ -303,6 +317,10 @@ fun DinoRunnerApp(
                         onPlay = {
                             engine.startOrRestart(state)
                             saveNow()
+                        },
+                        onCharacters = {
+                            engine.syncAchievements(state, silent = true)
+                            overlay = Overlay.CHARACTERS
                         },
                         onShop = { overlay = Overlay.SHOP },
                         onCollection = {
@@ -329,6 +347,9 @@ fun DinoRunnerApp(
                     else -> {}
                 }
             }
+
+            // v1.4 skill reveal animation (custom book sprite opens with glow + milestone text)
+            RevealHost(state, frameTick)
 
             when (overlay) {
                 Overlay.PAUSE -> PauseMenu(
@@ -360,8 +381,8 @@ fun DinoRunnerApp(
                     engine.ensureShopBooks(state)
                     ShopPanel(
                         state = state,
-                        onBuySkin = { skin ->
-                            engine.buySkin(state, skin)
+                        onBuyCharacter = { character ->
+                            engine.buyOrEquipCharacter(state, character)
                             state.requestRedraw()
                             saveNow()
                         },
@@ -392,6 +413,15 @@ fun DinoRunnerApp(
                     state = state,
                     onClose = { closePanel() }
                 )
+                Overlay.CHARACTERS -> CharactersPanel(
+                    state = state,
+                    onBuyOrEquip = { character ->
+                        engine.buyOrEquipCharacter(state, character)
+                        state.requestRedraw()
+                        saveNow()
+                    },
+                    onClose = { closePanel() }
+                )
                 Overlay.NONE -> {}
             }
         }
@@ -410,12 +440,18 @@ fun DinoRunnerApp(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         PixelButton("+500", { state.coinsBank += 500; state.uiTick++; saveNow() }, size = 7.sp, minWidth = 56.dp)
                         PixelButton("UNLOCK", {
-                            for (s in SKINS) state.ownedSkins.add(s.id)
+                            for (c in CharacterCatalog.all) state.ownedSkins.add(c.id)
                             state.invincibilityCount += 5
                             state.arrowSkill()?.let { it.learned = true; if (it.level < 5) it.level = 5 }
                             state.totalSkillLevels = 5
+                            engine.syncAchievements(state, silent = true)
                             state.uiTick++; saveNow()
                         }, size = 7.sp, minWidth = 70.dp)
+                        PixelButton(if (state.debugHitboxes) "HITBOX ON" else "HITBOX", {
+                            state.debugHitboxes = !state.debugHitboxes
+                            state.uiTick++
+                            state.requestRedraw()
+                        }, size = 6.sp, minWidth = 56.dp)
                         PixelButton("CLOSE", { debugOpen = false }, size = 7.sp, minWidth = 56.dp)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

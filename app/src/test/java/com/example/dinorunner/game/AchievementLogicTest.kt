@@ -84,6 +84,7 @@ class AchievementLogicTest {
         state.totalArrowsFired = 21
         state.totalBooksStudied = 2
         state.totalSkillLevels = 3
+        state.ownedSkins = mutableSetOf("classic", "mint", "blaze")
         val announced = AchievementLogic.syncAll(state)
         assertEquals(ACHIEVEMENTS.size, announced.size)
         assertEquals(1234, state.achievementProgress("runner")!!.progress)
@@ -96,7 +97,24 @@ class AchievementLogicTest {
         assertEquals(21, state.achievementProgress("archer")!!.progress)
         assertEquals(2, state.achievementProgress("scholar")!!.progress)
         assertEquals(3, state.achievementProgress("skill_master")!!.progress)
+        assertEquals(3, state.achievementProgress("collector_chars")!!.progress)
         assertTrue(AchievementLogic.syncAll(state).isEmpty())
+    }
+
+    @Test fun legacyOwnedSkinsMigrateToClassicCharactersAndCountForCollector() {
+        val migrated = CharacterCatalog.migrateOwned(setOf("classic", "mint", "gold", "unknown_skin"))
+        assertEquals(setOf("classic", "mint", "gold"), migrated)
+        assertEquals(13, CharacterCatalog.all.size)
+        assertEquals(CharacterCatalog.all.size, Balance.ACH_COLLECTOR_CHARS.last())
+        // Owned characters are the lifetime counter for the new achievement.
+        val state = newState()
+        state.ownedSkins = migrated
+        AchievementLogic.syncAll(state)
+        val p = state.achievementProgress("collector_chars")!!
+        assertEquals(3, p.progress)
+        val def = ACHIEVEMENTS.first { it.id == "collector_chars" }
+        assertTrue(p.canClaim(def)) // 3 owned reaches level 1 (2) but not level 2 (4)
+        assertEquals(1, def.targets.count { p.progress >= it })
     }
 
     @Test fun completingEverySetUnlocksTitleAfterAllAchievementsMaxed() {
