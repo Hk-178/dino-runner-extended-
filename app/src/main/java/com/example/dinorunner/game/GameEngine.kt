@@ -1127,7 +1127,8 @@ class GameEngine(
     }
 
     private fun showToast(state: GameState, text: String, ms: Float = 2400f) {
-        state.toastText = text
+        val safe = if (text.contains("ClaimOutcome") || text.contains("outcome=")) return else text
+        state.toastText = safe
         state.toastMs = ms
     }
 
@@ -1166,12 +1167,14 @@ class GameEngine(
         if (!out.claimed) return
         state.uiTick++
         val total = out.reward + out.bonus
+        val def = state.achievementDef(id)
+        val name = def?.title?.uppercase() ?: "REWARD"
         val msg = when {
-            out.bonus > 0 && out.allSetsComplete -> "+$total COINS  TITLE UNLOCKED"
-            out.bonus > 0 -> "+$total COINS  SET BONUS!"
-            else -> "+$out.reward COINS"
+            out.bonus > 0 && out.allSetsComplete -> "CLAIMED: $name +$total  TITLE!"
+            out.bonus > 0 -> "CLAIMED: $name +$total"
+            else -> "CLAIMED: $name +$out.reward"
         }
-        showToast(state, msg, if (out.bonus > 0) 2800f else 1800f)
+        showToast(state, msg, 1800f)
         onSave(state)
     }
 
@@ -1217,7 +1220,7 @@ class GameEngine(
         if (state.selectedBookId == null || state.library.none { it.id == state.selectedBookId }) {
             state.selectedBookId = offer.id
         }
-        showToast(state, "LEARNED ${def.name}!", 2200f)
+        showToast(state, "BOUGHT: ${def.name}", 1800f)
         syncBookProgress(state)
         state.uiTick++
         onSave(state)
@@ -1249,7 +1252,7 @@ class GameEngine(
         sk.level = (lvl + 1).coerceAtMost(SpellCatalog.MAX_LEVEL)
         b.studied = true
         b.revealed = true
-        showToast(state, "${def.name} LV ${sk.level}!", 2200f)
+        showToast(state, "UPGRADED: ${def.name} LV ${sk.level}", 1800f)
         syncBookProgress(state)
         state.uiTick++
         onSave(state)
@@ -1274,17 +1277,24 @@ class GameEngine(
         if (state.ownedSkins.contains(spec.id)) {
             if (state.settings.selectedSkin != spec.id) {
                 state.settings = state.settings.copy(selectedSkin = spec.id)
+                showToast(state, "EQUIPPED: ${spec.name.uppercase()}", 1200f)
                 state.uiTick++
                 onSave(state)
             }
             return true
         }
-        if (state.coinsBank < spec.price) return false
-        state.coinsBank -= spec.price
+        if (spec.costsDiamonds) {
+            if (state.diamonds < spec.priceDiamonds) return false
+            state.diamonds -= spec.priceDiamonds
+        } else {
+            if (state.coinsBank < spec.price) return false
+            state.coinsBank -= spec.price
+        }
         state.ownedSkins.add(spec.id)
         state.settings = state.settings.copy(selectedSkin = spec.id)
         state.uiTick++
         updateAchievement(state, "collector_chars", state.ownedSkins.size)
+        showToast(state, "BOUGHT: ${spec.name.uppercase()}", 1800f)
         haptic(state)
         onSave(state)
         return true

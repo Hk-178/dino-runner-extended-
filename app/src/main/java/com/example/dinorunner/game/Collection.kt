@@ -256,6 +256,18 @@ fun CollectionPanel(
         p.canClaim(def)
     }
 
+    fun claimAndAdvance(id: String) {
+        onClaim(id)
+        val def = ACHIEVEMENTS.find { it.id == id } ?: return
+        val p = state.achievementProgress(id) ?: return
+        // After claim, p.level has advanced; move detail selection to next tier.
+        val sel = selected
+        if (sel != null && sel.first == id) {
+            val nextTier = p.level.coerceAtMost(def.targets.lastIndex)
+            selected = if (p.canClaim(def) || nextTier != sel.second) id to nextTier else null
+        }
+    }
+
     PanelScaffold("COLLECTION", onClose) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             PixelText("BADGES $earnedCount/$total", 9.sp)
@@ -298,7 +310,7 @@ fun CollectionPanel(
                             when {
                                 canClaim -> PixelButton(
                                     text = "CLAIM +${p.rewardForLevel(p.level)}",
-                                    onClick = { onClaim(def.id) },
+                                    onClick = { claimAndAdvance(def.id) },
                                     filled = true,
                                     size = 7.sp,
                                     minWidth = 86.dp
@@ -351,7 +363,7 @@ fun CollectionPanel(
                         def = def,
                         tier = sel.second,
                         state = state,
-                        onClaim = { onClaim(def.id) },
+                        onClaim = { claimAndAdvance(def.id) },
                         onDismiss = { selected = null },
                         modifier = Modifier.align(Alignment.Center)
                     )

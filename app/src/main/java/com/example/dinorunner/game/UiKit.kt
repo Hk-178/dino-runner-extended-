@@ -37,6 +37,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -123,6 +124,12 @@ fun PixelButton(
     val bd = if (enabled) DinoUi.Ink else DinoUi.Dim
     Box(
         modifier = modifier
+            .graphicsLayer {
+                val down = pressed && enabled
+                scaleX = if (down) 0.96f else 1f
+                scaleY = if (down) 0.96f else 1f
+                translationY = if (down) 2f else 0f
+            }
             .widthIn(min = minWidth)
             .pixelFrame(fill, bd)
             .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
@@ -358,32 +365,63 @@ private fun SkillButton(state: GameState, size: androidx.compose.ui.unit.Dp, onC
     val maxCd = SpellCatalog.cooldownMs(book.variant, lvl).coerceAtLeast(1f)
     val ready = cd <= 0f
     val spellColor = Color(SpellCatalog.forVariant(book.variant).color)
+    val iconAlpha = if (ready) 1f else 0.28f
     Box(
         modifier = Modifier
             .size(size)
-            .pixelFrame(DinoUi.Paper.copy(alpha = 0.7f), DinoUi.Ink.copy(alpha = 0.85f), 3.dp)
+            .pixelFrame(
+                if (ready) DinoUi.Paper.copy(alpha = 0.75f) else DinoUi.Soft.copy(alpha = 0.55f),
+                DinoUi.Ink.copy(alpha = if (ready) 0.85f else 0.45f),
+                3.dp
+            )
             .then(if (ready) Modifier.clickable { onClick() } else Modifier),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            BookSprite(
-                variant = book.variant,
-                open = ready,
-                glow = ready,
-                size = if (size.value >= 50f) 28.dp else 22.dp,
-                glowColor = spellColor
-            )
-            PixelText("L$lvl", 6.sp, if (ready) DinoUi.Ink else DinoUi.Dim)
+            Box(contentAlignment = Alignment.Center) {
+                BookSprite(
+                    variant = book.variant,
+                    open = ready,
+                    glow = ready,
+                    size = if (size.value >= 50f) 28.dp else 22.dp,
+                    glowColor = spellColor,
+                    modifier = Modifier.drawBehind {
+                        if (!ready) drawRect(Color.Black.copy(alpha = 0.08f))
+                    }
+                )
+                if (!ready) {
+                    // fade the icon while cooling down
+                    androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+                        drawRect(Color(0xFFF7F7F7).copy(alpha = 0.55f))
+                    }
+                }
+            }
+            PixelText("L$lvl", 6.sp, if (ready) DinoUi.Ink else DinoUi.Dim.copy(alpha = 0.7f))
         }
         if (!ready) {
             val frac = (cd / maxCd).coerceIn(0f, 1f)
             androidx.compose.foundation.Canvas(Modifier.matchParentSize().padding(4.dp)) {
                 drawArc(
-                    color = DinoUi.Ink.copy(alpha = 0.35f),
+                    color = DinoUi.Ink.copy(alpha = 0.18f),
+                    startAngle = -90f,
+                    sweepAngle = 360f,
+                    useCenter = true
+                )
+                drawArc(
+                    color = spellColor.copy(alpha = 0.45f),
                     startAngle = -90f,
                     sweepAngle = 360f * frac,
                     useCenter = true
                 )
+            }
+            val secs = ((cd / 1000f) * 10f).toInt() / 10f
+            val label = if (secs >= 1f) "${kotlin.math.ceil(cd / 1000f).toInt()}s" else String.format("%.1f", secs)
+            Box(
+                modifier = Modifier
+                    .matchParentSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                PixelText(label, 8.sp, DinoUi.Ink.copy(alpha = 0.9f))
             }
         }
     }

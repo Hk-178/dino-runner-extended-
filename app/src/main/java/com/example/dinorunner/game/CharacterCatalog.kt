@@ -19,6 +19,7 @@ data class CharacterSpec(
     val description: String,
     val price: Int,
     val kind: CharacterArtKind,
+    val priceDiamonds: Int = 0,
     val skinId: String? = null,
     val runFrames: Int = 4,
     val duckFrames: Int = 2,
@@ -34,7 +35,11 @@ data class CharacterSpec(
     val displayHeight: Int = 0, // 0 = fit the gameplay collision box
     val sheetAnims: Map<String, SheetAnim> = emptyMap(),
     val external: Boolean = false
-)
+) {
+    val costsDiamonds: Boolean get() = priceDiamonds > 0
+    val costAmount: Int get() = if (costsDiamonds) priceDiamonds else price
+    val costLabel: String get() = if (costsDiamonds) "$priceDiamonds DIAMONDS" else "$price COINS"
+}
 
 /**
  * Built-in original characters + optional external sprite sheets dropped into
@@ -48,19 +53,41 @@ object CharacterCatalog {
     private val STANDARD_RUN_BOX = HitBoxFrac(0.18f, 0.08f, 0.82f, 0.92f)
     private val STANDARD_DUCK_BOX = HitBoxFrac(0.18f, 0.08f, 0.82f, 0.92f)
 
-    private fun dino(id: String, name: String, desc: String, price: Int) = CharacterSpec(
-        id = id, name = name, description = desc, price = price,
+    private fun dino(id: String, name: String, desc: String, price: Int, priceDiamonds: Int = 0) = CharacterSpec(
+        id = id, name = name, description = desc, price = price, priceDiamonds = priceDiamonds,
         kind = CharacterArtKind.DINO_SKIN, skinId = id,
         runFrames = 2, duckFrames = 2, runFps = 9f,
         runHitbox = STANDARD_RUN_BOX, duckHitbox = STANDARD_DUCK_BOX
     )
 
-    private fun painted(id: String, name: String, desc: String, price: Int, kind: CharacterArtKind) =
+    private fun painted(id: String, name: String, desc: String, price: Int, kind: CharacterArtKind, priceDiamonds: Int = 0) =
         CharacterSpec(
-            id = id, name = name, description = desc, price = price, kind = kind,
+            id = id, name = name, description = desc, price = price, priceDiamonds = priceDiamonds, kind = kind,
             runFrames = 4, duckFrames = 2, runFps = 18f,
             runHitbox = STANDARD_RUN_BOX, duckHitbox = STANDARD_DUCK_BOX
         )
+
+    // User-supplied sprite artwork packed into 120x96 cells: 10 columns in one row.
+    // Layout: [idle 0-1][run 2-5][jump 6][duck 7-8][dead 9].
+    private fun spriteSheet(
+        id: String, name: String, desc: String, priceDiamonds: Int,
+        file: String, duckStart: Int, duckCount: Int, runFps: Float
+    ) = CharacterSpec(
+        id = id, name = name, description = desc, price = 0, priceDiamonds = priceDiamonds,
+        kind = CharacterArtKind.SHEET,
+        runFrames = 4, duckFrames = duckCount, runFps = runFps,
+        runHitbox = STANDARD_RUN_BOX, duckHitbox = STANDARD_DUCK_BOX,
+        sheetFile = file, frameW = 120, frameH = 96,
+        pivotX = 0.5f, pivotY = 1f, displayHeight = 96,
+        sheetAnims = mapOf(
+            "idle" to SheetAnim(row = 0, start = 0, count = 2, fps = 3f),
+            "run" to SheetAnim(row = 0, start = 2, count = 4, fps = runFps),
+            "jump" to SheetAnim(row = 0, start = 6, count = 1, fps = 1f),
+            "duck" to SheetAnim(row = 0, start = duckStart, count = duckCount, fps = 8f),
+            "dead" to SheetAnim(row = 0, start = 9, count = 1, fps = 1f)
+        ),
+        external = false
+    )
 
     val builtIns: List<CharacterSpec> = listOf(
         dino("classic", "Classic", "The original grey pixel dino. Free and always ready.", 0),
@@ -70,12 +97,12 @@ object CharacterCatalog {
         dino("royal", "Royal", "Deep royal-blue dino with periwinkle highlights.", 500),
         dino("ghost", "Ghost", "Pale ghost-grey dino that almost glows.", 700),
         painted("trex", "T-Rex", "Rust-striped tyrant lizard: cream belly, heavy legs, tiny arms, big toothy grin.", 750, CharacterArtKind.TREX),
-        dino("gold", "Gold", "Golden dino plated with warm yellow shine.", 900),
+        dino("gold", "Gold", "Golden dino plated with warm yellow shine.", 0, priceDiamonds = 5),
         painted("knight", "Knight", "Steel plate, visored helm, brown leather belt, kite shield and a drawn longsword.", 1000, CharacterArtKind.KNIGHT),
         dino("neon", "Neon", "Electric green dino from the arcade grid.", 1200),
-        painted("moon_knight", "Moon Knight", "White hood and flowing cape, dark face with glowing eyes, gold crescent on wrapped armour.", 1400, CharacterArtKind.MOON_KNIGHT),
+        painted("moon_knight", "Moon Knight", "White hood and flowing cape, dark face with glowing eyes, gold crescent on wrapped armour.", 0, CharacterArtKind.MOON_KNIGHT, priceDiamonds = 30),
         dino("lava", "Lava", "Dark volcanic red dino with molten orange belly.", 1500),
-        painted("web_slinger", "Web Slinger", "Red webbed mask and chest, big white eyes, blue sleeves and a black spider emblem.", 1800, CharacterArtKind.WEB_SLINGER)
+        painted("web_slinger", "Web Slinger", "Red webbed mask and chest, big white eyes, blue sleeves and a black spider emblem.", 0, CharacterArtKind.WEB_SLINGER, priceDiamonds = 10)
     )
 
     private val allList = builtIns.toMutableList()
@@ -103,10 +130,24 @@ object CharacterCatalog {
 
     fun sheetBitmap(characterId: String): Bitmap? = externalSheets[characterId]
 
-    /** Loads optional external sheets once. A missing manifest is normal (built-ins only). */
+    /** Loads bundled sprite sheets (Gold / Moon Knight / Web Slinger) and optional external sheets. */
     fun loadExternal(context: Context) {
         if (loaded) return
         loaded = true
+        // Bundled artwork for built-in SHEET characters.
+        for (spec in allList) {
+            if (spec.kind != CharacterArtKind.SHEET || spec.external) continue
+            val file = spec.sheetFile ?: continue
+            if (externalSheets.containsKey(spec.id)) continue
+            try {
+                context.assets.open("characters/$file").use { input ->
+                    BitmapFactory.decodeStream(input)?.let { externalSheets[spec.id] = it }
+                }
+            } catch (e: Exception) {
+                Log.w("DinoAssets", "Cannot open bundled sheet characters/$file (${e.message})")
+            }
+        }
+        // Optional external manifest (absent by default).
         try {
             val text = context.assets.open("characters/manifest.json").bufferedReader().use { it.readText() }
             val root = JSONObject(text)

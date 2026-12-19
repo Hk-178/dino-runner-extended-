@@ -168,27 +168,31 @@ fun CharactersShowcase(
                 val status = when {
                     state.settings.selectedSkin == spec.id -> "EQUIPPED"
                     state.ownedSkins.contains(spec.id) -> "OWNED"
-                    else -> "LOCKED  ${spec.price} COINS"
+                    spec.costsDiamonds && state.diamonds < spec.priceDiamonds ->
+                        "LOCKED  ${spec.costLabel}  -  YOU HAVE ${state.diamonds}"
+                    !spec.costsDiamonds && state.coinsBank < spec.price ->
+                        "LOCKED  ${spec.costLabel}  -  YOU HAVE ${state.coinsBank}"
+                    else -> "FOR SALE  ${spec.costLabel}"
                 }
                 val statusColor = if (state.settings.selectedSkin == spec.id) DinoUi.Ink else DinoUi.Dim
-                PixelText(status, 8.sp, statusColor)
+                PixelText(status, 7.sp, statusColor)
             }
             Spacer(Modifier.width(12.dp))
             val owned = state.ownedSkins.contains(spec.id)
             val equipped = state.settings.selectedSkin == spec.id
-            val affordable = state.coinsBank >= spec.price
+            val affordable = if (spec.costsDiamonds) state.diamonds >= spec.priceDiamonds else state.coinsBank >= spec.price
             PixelButton(
                 text = when {
                     equipped -> "EQUIPPED"
                     owned -> "EQUIP"
-                    affordable -> "BUY ${spec.price}"
-                    else -> "LOCKED ${spec.price}"
+                    affordable -> "BUY ${spec.costLabel}"
+                    else -> "NEED ${spec.costLabel}"
                 },
                 onClick = { onBuyOrEquip(spec) },
                 filled = !equipped && (owned || affordable),
                 enabled = !equipped && (owned || affordable),
-                size = 9.sp,
-                minWidth = 150.dp
+                size = 8.sp,
+                minWidth = 170.dp
             )
         }
     }

@@ -1,6 +1,7 @@
 package com.example.dinorunner.game
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -518,7 +519,7 @@ class GameState {
     var selectedBookId: String? = null
     val diamondsOnField = mutableListOf<DiamondItem>()
     var diamondCooldown: Float = Balance.DIAMOND_FIRST_MS
-    var spellCooldownMs: Float = 0f
+    var spellCooldownMs by mutableFloatStateOf(0f)
     var castSlowMoMs: Float = 0f
     var castMs: Float = 0f
     var castVariant: Int = 0
