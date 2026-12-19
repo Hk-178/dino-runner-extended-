@@ -24,3 +24,7 @@ signing.properties
 # OS junk
 .DS_Store
 Thumbs.db
+
+# APK/AAB artifacts (don't commit builds)
+dist/*.apk
+dist/*.aab
