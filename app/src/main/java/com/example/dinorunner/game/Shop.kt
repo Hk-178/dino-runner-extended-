@@ -147,8 +147,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.BooksTab(state: GameS
             PixelText("MYSTIC BOOKS (REFRESH EACH RUN)", 7.sp, DinoUi.Dim)
             Spacer(Modifier.height(6.dp))
         }
-        items(state.shopBooks.size) { i ->
-            val b = state.shopBooks[i]
+        val books = state.shopBooks.toList()
+        items(books.size, key = { books[it].id }) { i ->
+            val b = books[i]
             val affordable = state.coinsBank >= b.price
             Row(
                 modifier = Modifier.fillMaxWidth().pixelFrame(DinoUi.Paper, DinoUi.Ink, 2.dp).padding(12.dp),
@@ -174,15 +175,16 @@ private fun androidx.compose.foundation.layout.ColumnScope.BooksTab(state: GameS
             PixelText("LIBRARY", 9.sp)
             Spacer(Modifier.height(6.dp))
         }
-        if (state.library.isEmpty()) {
+        val lib = state.library.toList()
+        if (lib.isEmpty()) {
             item { PixelText("NO BOOKS YET.", 7.sp, DinoUi.Dim) }
         } else {
-            items(state.library.size) { i ->
-                val b = state.library[i]
+            items(lib.size, key = { lib[it].id }) { i ->
+                val b = lib[i]
                 val status = when {
-                    b.revealed && b.studied -> "STUDIED"
+                    b.revealed && b.studied -> "MASTERED"
                     b.studied -> "READY"
-                    else -> "STUDY ${b.runsStudied}/${b.requiredRuns} RUNS"
+                    else -> "STUDY ${b.runsStudied}/${b.requiredRuns} COINS"
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth().pixelFrame(DinoUi.Soft, DinoUi.Ink, 2.dp).padding(10.dp),

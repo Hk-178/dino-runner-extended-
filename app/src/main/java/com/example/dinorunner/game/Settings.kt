@@ -238,7 +238,7 @@ class GameRepository(private val context: Context) {
                 OwnedBook(
                     id = f[0], name = f[1], skillId = f[2],
                     runsStudied = f[3].toIntOrNull() ?: 0,
-                    requiredRuns = f[4].toIntOrNull() ?: Balance.BOOK_STUDY_RUNS,
+                    requiredRuns = f[4].toIntOrNull() ?: Balance.BOOK_STUDY_COINS,
                     studied = f[5].toBooleanStrictOrNull() ?: false,
                     revealed = f[6].toBooleanStrictOrNull() ?: false
                 )

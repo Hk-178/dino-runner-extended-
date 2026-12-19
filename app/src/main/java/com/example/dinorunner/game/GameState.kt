@@ -140,8 +140,8 @@ data class OwnedBook(
     val id: String,
     val name: String,
     val skillId: String = "arrow_from_god",
-    var runsStudied: Int = 0,
-    var requiredRuns: Int = Balance.BOOK_STUDY_RUNS,
+    var runsStudied: Int = 0, // coin-progress toward study
+    var requiredRuns: Int = Balance.BOOK_STUDY_COINS,
     var studied: Boolean = false,
     var revealed: Boolean = false
 )

@@ -95,7 +95,7 @@ object Balance {
 
     // Books (M3)
     const val BOOK_PRICE = 120
-    const val BOOK_STUDY_RUNS = 1
+    const val BOOK_STUDY_COINS = 80
     const val BOOK_SHOP_SLOTS = 3
 
     // Achievement level rewards

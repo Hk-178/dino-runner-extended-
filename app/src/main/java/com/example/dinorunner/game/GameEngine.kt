@@ -634,6 +634,7 @@ class GameEngine(
                 state.totalCoinsCollected += scaled
                 updateMission(state, "coins50", state.totalCoinsCollected)
                 updateAchievement(state, "collector", state.totalCoinsCollected)
+                addBookStudyProgress(state, scaled)
                 spawnSparkle(state, c.x, c.y, 0xFFFFD54F)
                 audio.coin(state.settings.soundEnabled)
             }
@@ -786,9 +787,9 @@ class GameEngine(
         if (m.progress >= m.target) m.completed = true
     }
 
-    private fun showToast(state: GameState, text: String) {
+    private fun showToast(state: GameState, text: String, ms: Float = 2400f) {
         state.toastText = text
-        state.toastMs = 1800f
+        state.toastMs = ms
     }
 
     private fun updateAchievement(state: GameState, id: String, value: Int) {
@@ -796,18 +797,47 @@ class GameEngine(
         val p = state.achievementProgress(id) ?: return
         if (p.progress < value) p.progress = value
         if (p.canClaim(def)) {
-            showToast(state, "ACHIEVEMENT: ${def.title.uppercase()} LV${p.level + 1}")
+            val lvl = p.level + 1
+            val name = def.title.uppercase()
+            val msg = if (lvl <= 1) "$name UNLOCKED" else "$name LV$lvl UNLOCKED"
+            showToast(state, msg, 2600f)
         }
+    }
+
+    fun syncAchievements(state: GameState, silent: Boolean = false) {
+        fun up(id: String, value: Int) {
+            val def = state.achievementDef(id) ?: return
+            val p = state.achievementProgress(id) ?: return
+            if (p.progress < value) p.progress = value
+            if (!silent && p.canClaim(def)) {
+                val lvl = p.level + 1
+                val name = def.title.uppercase()
+                val msg = if (lvl <= 1) "$name UNLOCKED" else "$name LV$lvl UNLOCKED"
+                showToast(state, msg, 2600f)
+            }
+        }
+        up("runner", state.bestByDifficulty.values.maxOrNull() ?: 0)
+        up("marathon", state.totalDistance)
+        up("collector", state.totalCoinsCollected)
+        up("bird_dodger", state.totalBirdsDodged)
+        up("monster_hunter", state.totalEnemiesKilled)
+        up("unstoppable", state.totalInvincibilityUses)
+        up("speed_demon", state.totalNitroUses)
+        up("archer", state.totalArrowsFired)
+        up("scholar", state.totalBooksStudied)
+        up("skill_master", state.totalSkillLevels)
     }
 
     fun claimAchievement(state: GameState, id: String) {
         val def = state.achievementDef(id) ?: return
         val p = state.achievementProgress(id) ?: return
+        syncAchievements(state)
         if (p.canClaim(def)) {
             val reward = p.rewardForLevel(p.level)
             p.level++
             state.coinsBank += reward
             state.uiTick++
+            showToast(state, "+$reward COINS", 1800f)
             onSave(state)
         }
     }
@@ -833,7 +863,7 @@ class GameEngine(
         if (state.coinsBank < offer.price) return false
         if (state.library.any { it.id == offer.id }) return false
         state.coinsBank -= offer.price
-        state.library.add(OwnedBook(id = offer.id, name = offer.name, skillId = offer.skillId, requiredRuns = Balance.BOOK_STUDY_RUNS))
+        state.library.add(OwnedBook(id = offer.id, name = offer.name, skillId = offer.skillId, requiredRuns = Balance.BOOK_STUDY_COINS))
         state.shopBooks.removeAll { it.id == offer.id }
         state.uiTick++
         onSave(state)
@@ -841,18 +871,23 @@ class GameEngine(
     }
 
     fun studyBooksOnRunEnd(state: GameState) {
+        // refresh shop offers after each run
+        state.shopBooks = generateShopBooks(System.currentTimeMillis())
+        state.uiTick++
+    }
+
+    fun addBookStudyProgress(state: GameState, coinsEarned: Int) {
+        if (coinsEarned <= 0) return
         var changed = false
         for (b in state.library) {
             if (b.studied) continue
-            b.runsStudied++
+            b.runsStudied = (b.runsStudied + coinsEarned).coerceAtMost(b.requiredRuns)
             if (b.runsStudied >= b.requiredRuns) {
                 b.studied = true
                 revealBook(state, b)
                 changed = true
             }
         }
-        // refresh shop offers after each run
-        state.shopBooks = generateShopBooks(System.currentTimeMillis())
         if (changed) state.uiTick++
     }
 

@@ -163,6 +163,7 @@ fun DinoRunnerApp(
     // load saved data once
     LaunchedEffect(Unit) {
         repo.loadInto(state)
+        engine.syncAchievements(state, silent = true)
         audio.init()
         state.requestRedraw()
     }
@@ -298,7 +299,7 @@ fun DinoRunnerApp(
                             saveNow()
                         },
                         onShop = { overlay = Overlay.SHOP },
-                        onAchievements = { overlay = Overlay.ACHIEVEMENTS },
+                        onAchievements = { engine.syncAchievements(state); overlay = Overlay.ACHIEVEMENTS },
                         onSettings = { overlay = Overlay.SETTINGS },
                         onDebug = { debugOpen = !debugOpen }
                     )

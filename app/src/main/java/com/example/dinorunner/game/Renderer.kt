@@ -28,9 +28,10 @@ private val hudPaint = android.graphics.Paint().apply {
 }
 private val hudToastPaint = android.graphics.Paint().apply {
     isAntiAlias = true
-    textSize = 24f
-    color = android.graphics.Color.argb(230, 70, 70, 70)
+    textSize = 34f
+    color = android.graphics.Color.argb(240, 55, 55, 55)
     typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
+    textAlign = android.graphics.Paint.Align.CENTER
 }
 
 fun DrawScope.renderGame(state: GameState) {
@@ -223,7 +224,10 @@ private fun DrawScope.drawTopHud(state: GameState) {
     if (state.invincibilityMs > 0f) tag("INV", "${(state.invincibilityMs / 1000f).toInt() + 1}s", Color(0xFFFFD54F))
     if (state.nitroMs > 0f) tag("NITRO", "${(state.nitroMs / 1000f).toInt() + 1}s", Color(0xFFFF7043))
     if (state.toastMs > 0f && state.toastText.isNotEmpty()) {
-        drawContext.canvas.nativeCanvas.drawText(state.toastText, 28f, y + 36f, hudToastPaint)
+        val alpha = ((state.toastMs / 400f).coerceIn(0f, 1f))
+        hudToastPaint.alpha = (alpha * 240).toInt()
+        drawContext.canvas.nativeCanvas.drawText(state.toastText, size.width / 2f, 132f, hudToastPaint)
+        hudToastPaint.alpha = 240
     }
 }
 
