@@ -21,6 +21,20 @@
 
 ---
 
+## Screenshots
+
+<p align="center">
+  <img src="assets/screenshots/screenshot-2.jpg" alt="Dino Runner screenshot" width="24%">
+  <img src="assets/screenshots/screenshot-3.jpg" alt="Dino Runner screenshot" width="24%">
+  <img src="assets/screenshots/screenshot-4.jpg" alt="Dino Runner screenshot" width="24%">
+  <img src="assets/screenshots/screenshot-5.jpg" alt="Dino Runner screenshot" width="24%">
+</p>
+<p align="center">
+  <img src="assets/screenshots/screenshot-6.jpg" alt="Dino Runner screenshot" width="24%">
+  <img src="assets/screenshots/screenshot-7.jpg" alt="Dino Runner screenshot" width="24%">
+  <img src="assets/screenshots/screenshot-1.jpg" alt="Dino Runner screenshot" width="24%">
+</p>
+
 ## What is Dino Runner?
 
 Dino Runner is a landscape Android runner inspired by the classic Chrome dino game, with a lot more to discover: enemies, power-ups, spell books, diamonds, characters, and achievements.
@@ -50,12 +64,6 @@ Dino Runner is a landscape Android runner inspired by the classic Chrome dino ga
 - **Open Loadout** to choose your equipped spell book and upgrade it.
 - **Tap the spell button** during a run to cast your equipped spell (it goes on cooldown after use).
 - **Open Collection** to claim achievement rewards and view your badges.
-
-## Screens
-
-| Home | Run | Collect |
-|---|---|---|
-| Pick your mode, character, and spell loadout | Dodge, collect, and cast spells | Claim rewards and track badges |
 
 > Tip: try the **fulltest** build from releases only if you want a testing build with unlocked content (achievements still stay unearned).
 
