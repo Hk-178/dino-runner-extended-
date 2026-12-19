@@ -1,6 +1,8 @@
 package com.example.dinorunner
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -43,6 +45,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -149,6 +152,7 @@ fun DinoRunnerApp(
     val player by playerStore.state.collectAsState()
 
     // Display cutout (notch) insets. Read reactively so rotation updates them live.
+    val context = LocalContext.current
     val density = LocalDensity.current
     val layoutDir = LocalLayoutDirection.current
     val cutout = WindowInsets.displayCutout
@@ -379,6 +383,10 @@ fun DinoRunnerApp(
                     onChange = { newSettings ->
                         state.settings = newSettings
                         saveNow()
+                    },
+                    onCheckUpdates = {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Hk-178/dino-runner-extended-/releases/latest"))
+                        context.startActivity(intent)
                     },
                     onClose = { closePanel() }
                 )

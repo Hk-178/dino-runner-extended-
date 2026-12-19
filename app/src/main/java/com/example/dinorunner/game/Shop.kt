@@ -144,6 +144,7 @@ private fun ColumnScope.BooksTab(player: PlayerSnapshot, onBuyBook: (BookOfferUi
 fun SettingsPanel(
     state: GameState,
     onChange: (GameSettings) -> Unit,
+    onCheckUpdates: () -> Unit,
     onClose: () -> Unit
 ) {
     val settings = state.settings
@@ -193,6 +194,9 @@ fun SettingsPanel(
                     },
                     minWidth = 96.dp
                 )
+            }
+            SettingRow("UPDATES") {
+                PixelButton("CHECK", onCheckUpdates, minWidth = 96.dp)
             }
         }
     }
