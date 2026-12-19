@@ -241,30 +241,32 @@ fun PixelBadge(
     }
 }
 
+private fun isMaxed(p: AchievementUi?, def: AchievementDef): Boolean = (p?.level ?: 0) >= def.targets.size
+private fun currentTarget(p: AchievementUi?, def: AchievementDef): Int =
+    if (isMaxed(p, def)) def.targets.last() else def.targets[p?.level ?: 0]
+private fun canClaim(p: AchievementUi?, def: AchievementDef): Boolean =
+    !isMaxed(p, def) && (p?.progress ?: 0) >= def.targets[p?.level ?: 0]
+private fun rewardForLevel(levelIndex: Int): Int = Balance.ACHIEVEMENT_REWARDS.getOrElse(levelIndex) { 400 }
+
 @Composable
 fun CollectionPanel(
-    state: GameState,
+    player: PlayerSnapshot,
     onClaim: (String) -> Unit,
     onClose: () -> Unit
 ) {
-    state.uiTick
-    val earnedCount = AchievementLogic.earnedBadgeCount(state)
+    val earnedCount = player.achievements.sumOf { it.level.coerceAtMost(5) }
     val total = AchievementLogic.totalBadges()
     var selected by remember { mutableStateOf<Pair<String, Int>?>(null) }
-    val claimable = ACHIEVEMENTS.count { def ->
-        val p = state.achievementProgress(def.id) ?: AchievementProgress(def.id)
-        p.canClaim(def)
-    }
+    val claimable = ACHIEVEMENTS.count { def -> canClaim(player.achievement(def.id), def) }
 
     fun claimAndAdvance(id: String) {
         onClaim(id)
         val def = ACHIEVEMENTS.find { it.id == id } ?: return
-        val p = state.achievementProgress(id) ?: return
-        // After claim, p.level has advanced; move detail selection to next tier.
+        val p = player.achievement(id)
         val sel = selected
         if (sel != null && sel.first == id) {
-            val nextTier = p.level.coerceAtMost(def.targets.lastIndex)
-            selected = if (p.canClaim(def) || nextTier != sel.second) id to nextTier else null
+            val nextTier = ((p?.level ?: 0) + 1).coerceAtMost(def.targets.lastIndex)
+            selected = id to nextTier
         }
     }
 
@@ -273,7 +275,7 @@ fun CollectionPanel(
             PixelText("BADGES $earnedCount/$total", 9.sp)
             Spacer(Modifier.weight(1f))
             val sets = ACHIEVEMENTS.count { def ->
-                (state.achievementProgress(def.id)?.level ?: 0) >= def.targets.size
+                (player.achievement(def.id)?.level ?: 0) >= def.targets.size
             }
             PixelText("SETS COMPLETE $sets/${ACHIEVEMENTS.size}", 7.sp, DinoUi.Dim)
         }
@@ -290,26 +292,28 @@ fun CollectionPanel(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(ACHIEVEMENTS, key = { it.id }) { def ->
-                    val p = state.achievementProgress(def.id) ?: AchievementProgress(def.id)
-                    val maxed = p.isMaxed(def)
-                    val target = p.currentTarget(def)
-                    val fraction = if (maxed) 1f else (p.progress.toFloat() / target.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    val canClaim = p.canClaim(def)
+                    val p = player.achievement(def.id)
+                    val maxed = isMaxed(p, def)
+                    val target = currentTarget(p, def)
+                    val progress = p?.progress ?: 0
+                    val level = p?.level ?: 0
+                    val fraction = if (maxed) 1f else (progress.toFloat() / target.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val claimableRow = canClaim(p, def)
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .pixelFrame(if (canClaim) DinoUi.Paper else DinoUi.Soft, DinoUi.Ink, 2.dp)
+                            .pixelFrame(if (claimableRow) DinoUi.Paper else DinoUi.Soft, DinoUi.Ink, 2.dp)
                             .padding(8.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 PixelText(def.title.uppercase(), 8.sp)
                                 Spacer(Modifier.height(2.dp))
-                                PixelText("${def.description.uppercase()}  -  LV ${p.level}/${def.targets.size}", 6.sp, DinoUi.Dim)
+                                PixelText("${def.description.uppercase()}  -  LV ${level}/${def.targets.size}", 6.sp, DinoUi.Dim)
                             }
                             when {
-                                canClaim -> PixelButton(
-                                    text = "CLAIM +${p.rewardForLevel(p.level)}",
+                                claimableRow -> PixelButton(
+                                    text = "CLAIM +${rewardForLevel(level)}",
                                     onClick = { claimAndAdvance(def.id) },
                                     filled = true,
                                     size = 7.sp,
@@ -322,12 +326,12 @@ fun CollectionPanel(
                         Spacer(Modifier.height(5.dp))
                         PixelProgress(fraction)
                         Spacer(Modifier.height(3.dp))
-                        val shown = minOf(p.progress, target)
+                        val shown = minOf(progress, target)
                         PixelText(if (maxed) "COMPLETE  $shown/$target" else "PROGRESS $shown/$target", 6.sp, DinoUi.Dim)
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (tier in def.targets.indices) {
-                                val earned = tier < p.level
+                                val earned = tier < level
                                 val t = BADGE_TIERS[tier]
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -362,7 +366,7 @@ fun CollectionPanel(
                     BadgeDetailCard(
                         def = def,
                         tier = sel.second,
-                        state = state,
+                        player = player,
                         onClaim = { claimAndAdvance(def.id) },
                         onDismiss = { selected = null },
                         modifier = Modifier.align(Alignment.Center)
@@ -377,17 +381,19 @@ fun CollectionPanel(
 private fun BadgeDetailCard(
     def: AchievementDef,
     tier: Int,
-    state: GameState,
+    player: PlayerSnapshot,
     onClaim: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val p = state.achievementProgress(def.id) ?: AchievementProgress(def.id)
-    val earned = tier < p.level
+    val p = player.achievement(def.id)
+    val level = p?.level ?: 0
+    val progress = p?.progress ?: 0
+    val earned = tier < level
     val target = def.targets[tier]
-    val earnedAt = p.earnedAt.getOrNull(tier) ?: 0L
-    val earnedStat = p.earnedStat.getOrNull(tier) ?: p.progress
-    val canClaim = p.canClaim(def)
+    val earnedAt = p?.earnedAt?.getOrNull(tier) ?: 0L
+    val earnedStat = p?.earnedStat?.getOrNull(tier) ?: progress
+    val claimableNow = canClaim(p, def)
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -445,15 +451,15 @@ private fun BadgeDetailCard(
             PixelText(
                 when {
                     earned -> "$earnedStat"
-                    p.progress >= target -> "READY - CLAIM BELOW"
-                    else -> "CURRENT ${minOf(p.progress, target)}/$target"
+                    progress >= target -> "READY - CLAIM BELOW"
+                    else -> "CURRENT ${minOf(progress, target)}/$target"
                 },
                 8.sp
             )
-            if (canClaim) {
+            if (claimableNow) {
                 Spacer(Modifier.height(12.dp))
                 PixelButton(
-                    text = "CLAIM +${p.rewardForLevel(p.level)} COINS",
+                    text = "CLAIM +${rewardForLevel(level)} COINS",
                     onClick = onClaim,
                     filled = true,
                     size = 9.sp

@@ -12,16 +12,17 @@ class AchievementLogicTest {
     @Test fun everyAchievementLevelTargetIsReachableAndPaysExactlyOnce() {
         for (def in ACHIEVEMENTS) {
             val state = newState()
-            val p = state.achievementProgress(def.id)!!
             for (tier in def.targets.indices) {
+                val p = state.achievementProgress(def.id)!!
                 val target = def.targets[tier]
                 if (target > 1) {
                     AchievementLogic.updateProgress(state, def.id, target - 1)
-                    assertFalse("${def.id} lv${tier + 1} claimable early", p.canClaim(def))
+                    assertFalse("${def.id} lv${tier + 1} claimable early", state.achievementProgress(def.id)!!.canClaim(def))
                 }
                 val announced = AchievementLogic.updateProgress(state, def.id, target)
                 assertEquals("${def.id} lv${tier + 1} announcement", tier + 1, announced)
-                assertTrue("${def.id} lv${tier + 1} claimable", p.canClaim(def))
+                val p2 = state.achievementProgress(def.id)!!
+                assertTrue("${def.id} lv${tier + 1} claimable", p2.canClaim(def))
 
                 val bankBefore = state.coinsBank
                 val out = AchievementLogic.claim(state, def.id, nowMs = 1_000L + tier)
@@ -30,19 +31,21 @@ class AchievementLogicTest {
                 val expectedBonus = if (tier == 4) Balance.ACHIEVEMENT_SET_BONUS else 0
                 assertEquals(expectedBonus, out.bonus)
                 assertEquals(bankBefore + out.reward + expectedBonus, state.coinsBank)
-                assertEquals(tier + 1, p.level)
-                assertEquals(1_000L + tier, p.earnedAt[tier])
-                assertEquals(target, p.earnedStat[tier])
+                val claimed = state.achievementProgress(def.id)!!
+                assertEquals(tier + 1, claimed.level)
+                assertEquals(1_000L + tier, claimed.earnedAt[tier])
+                assertEquals(target, claimed.earnedStat[tier])
 
                 // A second tap on the same badge level must never pay twice.
                 val again = AchievementLogic.claim(state, def.id, nowMs = 9_999L)
                 assertFalse("${def.id} lv${tier + 1} double claim", again.claimed)
                 assertEquals(bankBefore + out.reward + expectedBonus, state.coinsBank)
-                assertEquals(tier + 1, p.level)
+                assertEquals(tier + 1, state.achievementProgress(def.id)!!.level)
             }
-            assertTrue("${def.id} maxed", p.isMaxed(def))
-            assertTrue("${def.id} set bonus flagged", p.setBonusClaimed)
-            assertFalse("maxed cannot claim", p.canClaim(def))
+            val done = state.achievementProgress(def.id)!!
+            assertTrue("${def.id} maxed", done.isMaxed(def))
+            assertTrue("${def.id} set bonus flagged", done.setBonusClaimed)
+            assertFalse("maxed cannot claim", done.canClaim(def))
         }
     }
 

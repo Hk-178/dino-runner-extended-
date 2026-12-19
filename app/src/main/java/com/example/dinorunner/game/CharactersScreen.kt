@@ -53,34 +53,32 @@ private val previewDst = android.graphics.RectF()
  */
 @Composable
 fun CharactersPanel(
-    state: GameState,
+    player: PlayerSnapshot,
     onBuyOrEquip: (CharacterSpec) -> Unit,
     onClose: () -> Unit
 ) {
-    state.uiTick
     PanelScaffold("CHARACTERS", onClose) {
-        CharactersShowcase(state, onBuyOrEquip, Modifier.weight(1f, fill = true))
+        CharactersShowcase(player, onBuyOrEquip, Modifier.weight(1f, fill = true))
     }
 }
 
 @Composable
 fun ColumnScope.CharactersShopTab(
-    state: GameState,
+    player: PlayerSnapshot,
     onBuyOrEquip: (CharacterSpec) -> Unit
 ) {
-    CharactersShowcase(state, onBuyOrEquip, Modifier.weight(1f, fill = true))
+    CharactersShowcase(player, onBuyOrEquip, Modifier.weight(1f, fill = true))
 }
 
 @Composable
 fun CharactersShowcase(
-    state: GameState,
+    player: PlayerSnapshot,
     onBuyOrEquip: (CharacterSpec) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    state.uiTick
     val all = CharacterCatalog.all
     // Open on the currently equipped character.
-    var index by remember { mutableIntStateOf((all.indexOfFirst { it.id == state.settings.selectedSkin }).coerceAtLeast(0)) }
+    var index by remember { mutableIntStateOf((all.indexOfFirst { it.id == player.selectedSkin }).coerceAtLeast(0)) }
     var autoLoop by remember { mutableStateOf(true) }
     var previewMs by remember { mutableLongStateOf(0L) }
     val safeIndex = index.coerceIn(0, all.lastIndex)
@@ -104,7 +102,7 @@ fun CharactersShowcase(
 
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PixelText("CHARACTERS ${state.ownedSkins.size}/${all.size}", 8.sp, DinoUi.Dim, modifier = Modifier.weight(1f))
+            PixelText("CHARACTERS ${player.ownedSkins.size}/${all.size}", 8.sp, DinoUi.Dim, modifier = Modifier.weight(1f))
             PixelButton(
                 text = if (autoLoop) "LOOP ON" else "LOOP OFF",
                 onClick = { autoLoop = !autoLoop },
@@ -166,21 +164,21 @@ fun CharactersShowcase(
                 PixelText(spec.description.uppercase(), 7.sp, DinoUi.Dim)
                 Spacer(Modifier.height(3.dp))
                 val status = when {
-                    state.settings.selectedSkin == spec.id -> "EQUIPPED"
-                    state.ownedSkins.contains(spec.id) -> "OWNED"
-                    spec.costsDiamonds && state.diamonds < spec.priceDiamonds ->
-                        "LOCKED  ${spec.costLabel}  -  YOU HAVE ${state.diamonds}"
-                    !spec.costsDiamonds && state.coinsBank < spec.price ->
-                        "LOCKED  ${spec.costLabel}  -  YOU HAVE ${state.coinsBank}"
+                    player.selectedSkin == spec.id -> "EQUIPPED"
+                    player.ownedSkins.contains(spec.id) -> "OWNED"
+                    spec.costsDiamonds && player.diamonds < spec.priceDiamonds ->
+                        "LOCKED  ${spec.costLabel}  -  YOU HAVE ${player.diamonds}"
+                    !spec.costsDiamonds && player.coins < spec.price ->
+                        "LOCKED  ${spec.costLabel}  -  YOU HAVE ${player.coins}"
                     else -> "FOR SALE  ${spec.costLabel}"
                 }
-                val statusColor = if (state.settings.selectedSkin == spec.id) DinoUi.Ink else DinoUi.Dim
+                val statusColor = if (player.selectedSkin == spec.id) DinoUi.Ink else DinoUi.Dim
                 PixelText(status, 7.sp, statusColor)
             }
             Spacer(Modifier.width(12.dp))
-            val owned = state.ownedSkins.contains(spec.id)
-            val equipped = state.settings.selectedSkin == spec.id
-            val affordable = if (spec.costsDiamonds) state.diamonds >= spec.priceDiamonds else state.coinsBank >= spec.price
+            val owned = player.ownedSkins.contains(spec.id)
+            val equipped = player.selectedSkin == spec.id
+            val affordable = if (spec.costsDiamonds) player.diamonds >= spec.priceDiamonds else player.coins >= spec.price
             PixelButton(
                 text = when {
                     equipped -> "EQUIPPED"

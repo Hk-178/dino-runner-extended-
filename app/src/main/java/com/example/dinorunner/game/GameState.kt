@@ -294,24 +294,31 @@ object AchievementLogic {
         if (!p.canClaim(def)) return ClaimOutcome()
         val tier = p.level
         val statAtTime = p.progress
-        p.level = tier + 1
+        val newLevel = tier + 1
         val reward = p.rewardForLevel(tier)
-        state.coinsBank += reward
-        p.earnedAt.add(nowMs)
-        p.earnedStat.add(statAtTime)
-        if (p.notifiedLevel < p.level) p.notifiedLevel = p.level
+        val newEarnedAt = p.earnedAt + nowMs
+        val newEarnedStat = p.earnedStat + statAtTime
         var bonus = 0
-        if (p.level >= def.targets.size && !p.setBonusClaimed) {
-            p.setBonusClaimed = true
+        var setBonusClaimed = p.setBonusClaimed
+        if (newLevel >= def.targets.size && !p.setBonusClaimed) {
+            setBonusClaimed = true
             bonus = Balance.ACHIEVEMENT_SET_BONUS
-            state.coinsBank += bonus
         }
+        val updated = p.copy(
+            level = newLevel,
+            notifiedLevel = maxOf(p.notifiedLevel, newLevel),
+            earnedAt = newEarnedAt.toMutableList(),
+            earnedStat = newEarnedStat.toMutableList(),
+            setBonusClaimed = setBonusClaimed
+        )
+        state.achievements = state.achievements.map { if (it.id == id) updated else it }.toMutableList()
+        state.coinsBank += reward + bonus
         state.uiTick++
         return ClaimOutcome(
             claimed = true,
             reward = reward,
             bonus = bonus,
-            level = p.level,
+            level = newLevel,
             allSetsComplete = allSetsComplete(state)
         )
     }
@@ -539,7 +546,7 @@ class GameState {
     var enemySpawnCooldown: Float = 2500f
     var enemyWarnMs: Float = 0f
     var enemyWarnType: EnemyType? = null
-    val skills: MutableList<SkillState> = SpellCatalog.defaultSkills()
+    var skills: MutableList<SkillState> = SpellCatalog.defaultSkills()
     var shopBooks: MutableList<BookOffer> = mutableListOf()
     var library: MutableList<OwnedBook> = mutableListOf()
 

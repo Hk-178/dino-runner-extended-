@@ -75,9 +75,11 @@ import com.example.dinorunner.game.PauseMenu
 import com.example.dinorunner.game.SettingsPanel
 import com.example.dinorunner.game.ShopPanel
 import com.example.dinorunner.game.SpriteGalleryPanel
+import com.example.dinorunner.game.PlayerStore
 import com.example.dinorunner.game.drawHud
 import com.example.dinorunner.game.performHaptic
 import com.example.dinorunner.game.renderGame
+import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -96,10 +98,11 @@ class MainActivity : ComponentActivity() {
         val repo = GameRepository(applicationContext)
         val audio = GameAudio(applicationContext)
         val state = GameState()
+        val playerStore = PlayerStore()
         val engine = GameEngine(audio) { /* saving is done from the UI layer */ }
 
         setContent {
-            DinoRunnerApp(state = state, engine = engine, repo = repo, audio = audio)
+            DinoRunnerApp(state = state, engine = engine, repo = repo, audio = audio, playerStore = playerStore)
         }
     }
 
@@ -135,13 +138,15 @@ fun DinoRunnerApp(
     state: GameState,
     engine: GameEngine,
     repo: GameRepository,
-    audio: GameAudio
+    audio: GameAudio,
+    playerStore: PlayerStore
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     var frameTick by remember { mutableLongStateOf(0L) }
     var overlay by remember { mutableStateOf(Overlay.NONE) }
     var debugOpen by remember { mutableStateOf(false) }
+    val player by playerStore.state.collectAsState()
 
     // Display cutout (notch) insets. Read reactively so rotation updates them live.
     val density = LocalDensity.current
@@ -154,6 +159,12 @@ fun DinoRunnerApp(
 
     fun saveNow() {
         scope.launch { repo.save(state) }
+    }
+
+    fun commit() {
+        playerStore.publishFrom(state)
+        state.requestRedraw()
+        saveNow()
     }
 
     fun closePanel() {
@@ -171,6 +182,7 @@ fun DinoRunnerApp(
     LaunchedEffect(Unit) {
         repo.loadInto(state)
         engine.syncAchievements(state, silent = true)
+        playerStore.publishFrom(state)
         repo.save(state)
         audio.init()
         state.requestRedraw()
@@ -309,15 +321,18 @@ fun DinoRunnerApp(
                         },
                         onCharacters = {
                             engine.syncAchievements(state, silent = true)
+                            playerStore.publishFrom(state)
                             overlay = Overlay.CHARACTERS
                         },
-                        onShop = { overlay = Overlay.SHOP },
+                        onShop = { overlay = Overlay.SHOP; playerStore.publishFrom(state) },
                         onCollection = {
                             engine.syncAchievements(state, silent = true)
+                            playerStore.publishFrom(state)
                             overlay = Overlay.COLLECTION
                         },
                         onLoadout = {
                             engine.syncAchievements(state, silent = true)
+                            playerStore.publishFrom(state)
                             overlay = Overlay.LOADOUT
                         },
                         onSettings = { overlay = Overlay.SETTINGS },
@@ -370,54 +385,47 @@ fun DinoRunnerApp(
                 Overlay.SHOP -> {
                     engine.ensureShopBooks(state)
                     ShopPanel(
-                        state = state,
-                        onBuyCharacter = { character ->
-                            engine.buyOrEquipCharacter(state, character)
-                            state.requestRedraw()
-                            saveNow()
+                        player = player,
+                        onBuyCharacter = { spec ->
+                            engine.buyOrEquipCharacter(state, spec)
+                            commit()
                         },
                         onBuyInvincibility = {
-                            engine.buyInvincibility(state)
-                            state.requestRedraw()
-                            saveNow()
+                            if (engine.buyInvincibility(state)) commit()
                         },
-                        onBuyBook = { book ->
-                            engine.buyBook(state, book)
-                            state.requestRedraw()
-                            saveNow()
+                        onBuyBook = { offer ->
+                            val real = state.shopBooks.firstOrNull { it.id == offer.id }
+                                ?: com.example.dinorunner.game.BookOffer(offer.id, offer.name, offer.price, offer.skillId, offer.variant)
+                            if (engine.buyBook(state, real)) commit()
                         },
                         onClose = { closePanel() }
                     )
                 }
                 Overlay.COLLECTION -> CollectionPanel(
-                    state = state,
+                    player = player,
                     onClaim = { id ->
                         engine.claimAchievement(state, id)
-                        state.requestRedraw()
-                        saveNow()
+                        commit()
                     },
                     onClose = { closePanel() }
                 )
                 Overlay.LOADOUT -> LoadoutPanel(
-                    state = state,
+                    player = player,
                     onEquip = { id ->
                         engine.equipBook(state, id)
-                        state.requestRedraw()
-                        saveNow()
+                        commit()
                     },
                     onUpgrade = { id ->
                         engine.upgradeBook(state, id)
-                        state.requestRedraw()
-                        saveNow()
+                        commit()
                     },
                     onClose = { closePanel() }
                 )
                 Overlay.CHARACTERS -> CharactersPanel(
-                    state = state,
-                    onBuyOrEquip = { character ->
-                        engine.buyOrEquipCharacter(state, character)
-                        state.requestRedraw()
-                        saveNow()
+                    player = player,
+                    onBuyOrEquip = { spec ->
+                        engine.buyOrEquipCharacter(state, spec)
+                        commit()
                     },
                     onClose = { closePanel() }
                 )

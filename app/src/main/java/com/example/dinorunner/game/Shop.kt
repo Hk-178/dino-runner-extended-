@@ -26,20 +26,19 @@ import kotlin.math.roundToInt
 
 @Composable
 fun ShopPanel(
-    state: GameState,
+    player: PlayerSnapshot,
     onBuyCharacter: (CharacterSpec) -> Unit,
     onBuyInvincibility: () -> Unit,
-    onBuyBook: (BookOffer) -> Unit,
+    onBuyBook: (BookOfferUi) -> Unit,
     onClose: () -> Unit
 ) {
-    state.uiTick
     val tab = remember { mutableStateOf(0) } // 0 characters, 1 items, 2 books
     PanelScaffold("SHOP", onClose) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PixelText("COINS: ${state.coinsBank}", 10.sp, modifier = Modifier.weight(1f))
+            PixelText("COINS: ${player.coins}", 10.sp, modifier = Modifier.weight(1f))
             DiamondSprite(18.dp)
             Spacer(Modifier.width(4.dp))
-            PixelText("${state.diamonds}", 10.sp)
+            PixelText("${player.diamonds}", 10.sp)
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -49,16 +48,16 @@ fun ShopPanel(
         }
         Spacer(Modifier.height(10.dp))
         when (tab.value) {
-            0 -> CharactersShopTab(state, onBuyCharacter)
-            1 -> ItemsTab(state, onBuyInvincibility)
-            else -> BooksTab(state, onBuyBook)
+            0 -> CharactersShopTab(player, onBuyCharacter)
+            1 -> ItemsTab(player, onBuyInvincibility)
+            else -> BooksTab(player, onBuyBook)
         }
     }
 }
 
 @Composable
-private fun ColumnScope.ItemsTab(state: GameState, onBuyInvincibility: () -> Unit) {
-    val affordable = state.coinsBank >= Balance.INVINCIBILITY_PRICE
+private fun ColumnScope.ItemsTab(player: PlayerSnapshot, onBuyInvincibility: () -> Unit) {
+    val affordable = player.coins >= Balance.INVINCIBILITY_PRICE
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier
@@ -74,7 +73,7 @@ private fun ColumnScope.ItemsTab(state: GameState, onBuyInvincibility: () -> Uni
             Column(Modifier.weight(1f)) {
                 PixelText("INVINCIBILITY", 10.sp)
                 Spacer(Modifier.height(4.dp))
-                PixelText("5S RAM SHIELD  OWNED x${state.invincibilityCount}", 7.sp, DinoUi.Dim)
+                PixelText("5S RAM SHIELD  OWNED x${player.invCount}", 7.sp, DinoUi.Dim)
             }
             PixelButton(
                 text = if (affordable) "BUY ${Balance.INVINCIBILITY_PRICE}" else "LOCKED ${Balance.INVINCIBILITY_PRICE}",
@@ -92,20 +91,20 @@ private fun ColumnScope.ItemsTab(state: GameState, onBuyInvincibility: () -> Uni
 }
 
 @Composable
-private fun ColumnScope.BooksTab(state: GameState, onBuyBook: (BookOffer) -> Unit) {
+private fun ColumnScope.BooksTab(player: PlayerSnapshot, onBuyBook: (BookOfferUi) -> Unit) {
     LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = true), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             PixelText("SPELL BOOKS (NEW OFFERS EACH RUN) - ONE SPELL PER TOME", 7.sp, DinoUi.Dim)
             Spacer(Modifier.height(6.dp))
         }
-        val books = state.shopBooks.toList()
+        val books = player.shopBooks
         if (books.isEmpty()) {
             item { PixelText("NEW BOOKS ARRIVE AFTER YOUR NEXT RUN.", 7.sp, DinoUi.Dim) }
         }
         items(books.size, key = { "shop_${books[it].id}" }) { i ->
             val b = books[i]
             val def = SpellCatalog.forVariant(b.variant)
-            val affordable = state.coinsBank >= b.price
+            val affordable = player.coins >= b.price
             val accent = androidx.compose.ui.graphics.Color(def.color)
             Column(
                 modifier = Modifier.fillMaxWidth().pixelFrame(DinoUi.Paper, DinoUi.Ink, 2.dp).padding(10.dp)

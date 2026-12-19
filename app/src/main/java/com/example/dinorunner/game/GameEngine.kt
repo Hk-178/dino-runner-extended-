@@ -1249,10 +1249,10 @@ class GameEngine(
         val cost = SpellCatalog.upgradeCost(lvl)
         if (cost <= 0 || state.diamonds < cost) return false
         state.diamonds -= cost
-        sk.level = (lvl + 1).coerceAtMost(SpellCatalog.MAX_LEVEL)
-        b.studied = true
-        b.revealed = true
-        showToast(state, "UPGRADED: ${def.name} LV ${sk.level}", 1800f)
+        val upgraded = sk.copy(level = (lvl + 1).coerceAtMost(SpellCatalog.MAX_LEVEL))
+        state.skills = state.skills.map { if (it.id == sk.id) upgraded else it }.toMutableList()
+        state.library = state.library.map { if (it.id == b.id) b.copy(studied = true, revealed = true) else it }.toMutableList()
+        showToast(state, "UPGRADED: ${def.name} LV ${upgraded.level}", 1800f)
         syncBookProgress(state)
         state.uiTick++
         onSave(state)
@@ -1290,7 +1290,7 @@ class GameEngine(
             if (state.coinsBank < spec.price) return false
             state.coinsBank -= spec.price
         }
-        state.ownedSkins.add(spec.id)
+        state.ownedSkins = (state.ownedSkins + spec.id).toMutableSet()
         state.settings = state.settings.copy(selectedSkin = spec.id)
         state.uiTick++
         updateAchievement(state, "collector_chars", state.ownedSkins.size)

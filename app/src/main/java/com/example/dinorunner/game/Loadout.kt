@@ -21,20 +21,19 @@ import androidx.compose.ui.unit.sp
  */
 @Composable
 fun LoadoutPanel(
-    state: GameState,
+    player: PlayerSnapshot,
     onEquip: (String) -> Unit,
     onUpgrade: (String) -> Unit,
     onClose: () -> Unit
 ) {
-    state.uiTick
-    val equipped = state.selectedBook()
+    val equipped = player.selectedBook()
     PanelScaffold("SPELL LOADOUT", onClose) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PixelText("COINS ${state.coinsBank}", 8.sp, DinoUi.Dim)
+            PixelText("COINS ${player.coins}", 8.sp, DinoUi.Dim)
             Spacer(Modifier.width(14.dp))
             DiamondSprite(18.dp)
             Spacer(Modifier.width(4.dp))
-            PixelText("${state.diamonds} DIAMONDS", 8.sp)
+            PixelText("${player.diamonds} DIAMONDS", 8.sp)
             Spacer(Modifier.weight(1f))
             PixelText(
                 if (equipped != null) "EQUIPPED: ${SpellCatalog.forVariant(equipped.variant).name}" else "NO BOOK EQUIPPED",
@@ -51,13 +50,13 @@ fun LoadoutPanel(
         ) {
             items(SpellCatalog.all().size, key = { "spell_${SpellCatalog.all()[it].variant}" }) { i ->
                 val def = SpellCatalog.all()[i]
-                val book = state.library.firstOrNull { it.variant == def.variant }
-                val skill = state.skill(def.skillId)
+                val book = player.library.firstOrNull { it.variant == def.variant }
+                val skill = player.skill(def.skillId)
                 val owned = book != null && skill?.learned == true
-                val level = if (owned) state.bookLevel(book!!) else 0
+                val level = if (owned) player.bookLevel(book!!) else 0
                 val equippedHere = equipped?.variant == def.variant && owned
                 val nextCost = if (owned) SpellCatalog.upgradeCost(level) else 0
-                val canUpgrade = owned && nextCost > 0 && state.diamonds >= nextCost
+                val canUpgrade = owned && nextCost > 0 && player.diamonds >= nextCost
                 SpellRow(
                     def = def,
                     bookName = book?.name ?: "NOT OWNED",
