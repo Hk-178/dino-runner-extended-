@@ -181,6 +181,13 @@ data class ShockwaveFx(
     val maxRadius: Float
 )
 
+data class ThunderStrike(
+    val x: Float,
+    var warnMs: Float,
+    var strikeMs: Float = Balance.THUNDER_BOLT_STRIKE_MS,
+    var struck: Boolean = false
+)
+
 data class BookOffer(
     val id: String,
     val name: String,
@@ -549,6 +556,8 @@ class GameState {
     val meteors = mutableListOf<MeteorFx>()
     val lightnings = mutableListOf<LightningFx>()
     val shockwaves = mutableListOf<ShockwaveFx>()
+    val thunders = mutableListOf<ThunderStrike>()
+    var thunderCooldownMs: Float = 2500f
 
     // M3 enemies/skills/books
     val enemies = mutableListOf<Enemy>()

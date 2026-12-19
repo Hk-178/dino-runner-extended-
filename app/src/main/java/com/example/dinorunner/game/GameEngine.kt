@@ -156,6 +156,7 @@ class GameEngine(
         updateCoins(state, dtSec, speed)
         updatePowerUps(state, dtSec, speed)
         updateDiamonds(state, dtSec, speed)
+        updateThunder(state, dtSec)
         updateSpellFx(state, dtSec)
         updateParticles(state, dtSec)
         updateActivePowers(state, dtSec)
@@ -683,7 +684,7 @@ class GameEngine(
             state.lightnings.add(
                 LightningFx(
                     x = x, targetY = targetYFor(state, x),
-                    delayMs = 60f * i, strikeMs = Balance.THUNDER_STRIKE_MS,
+                    delayMs = 60f * i, strikeMs = Balance.THUNDER_BOLT_STRIKE_MS,
                     seed = (i + 1) * 37 + Random.nextInt(23)
                 )
             )
@@ -863,6 +864,52 @@ class GameEngine(
             val s = sit.next()
             s.lifeMs -= ms
             if (s.lifeMs <= 0f) sit.remove()
+        }
+    }
+
+    private fun updateThunder(state: GameState, dt: Float) {
+        if (state.settings.difficulty != Balance.Difficulty.INSANE) {
+            state.thunders.clear()
+            state.thunderCooldownMs = 2500f
+            return
+        }
+        val ms = dt * 1000f
+        state.thunderCooldownMs -= ms
+        if (state.thunderCooldownMs <= 0f) {
+            val w = if (state.world.width > 0f) state.world.width else 1200f
+            val x = (w * 0.15f) + Random.nextFloat() * (w * 0.75f)
+            state.thunders.add(ThunderStrike(x = x, warnMs = Balance.THUNDER_BOLT_WARN_MS))
+            state.thunderCooldownMs = Balance.THUNDER_STORM_MIN_MS + Random.nextFloat() * (Balance.THUNDER_STORM_MAX_MS - Balance.THUNDER_STORM_MIN_MS)
+        }
+
+        val it = state.thunders.iterator()
+        while (it.hasNext()) {
+            val t = it.next()
+            if (t.warnMs > 0f) {
+                t.warnMs -= ms
+                continue
+            }
+            t.strikeMs -= ms
+            if (!t.struck && t.strikeMs > 0f) {
+                val d = state.dino
+                val bolt = androidx.compose.ui.geometry.Rect(t.x - Balance.THUNDER_BOLT_WIDTH / 2f, 0f, t.x + Balance.THUNDER_BOLT_WIDTH / 2f, state.groundTop())
+                val dRect = d.hitbox(state.currentCharacter())
+                if (overlaps(dRect, bolt) && state.invincibilityMs <= 0f && state.floatMs <= 0f) {
+                    if (state.hasPower(PowerUpType.SHIELD)) {
+                        state.activePowers.removeAll { p -> p.type == PowerUpType.SHIELD }
+                        state.flashMs = 180f
+                        state.shakeMs = 180f
+                        state.shakeMag = 6f
+                        audio.hit(state.settings.soundEnabled)
+                    } else {
+                        t.struck = true
+                        killDino(state)
+                        return
+                    }
+                }
+                t.struck = true
+            }
+            if (t.strikeMs <= 0f) it.remove()
         }
     }
 

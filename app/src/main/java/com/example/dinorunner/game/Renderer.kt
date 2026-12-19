@@ -119,6 +119,8 @@ fun DrawScope.renderGame(state: GameState) {
 
     // enemy edge warning
     drawEnemyWarning(state)
+    // insane thunder strikes
+    drawThunder(state)
 
     // spell cast flash (colour of the cast book)
     if (state.spellFlashMs > 0f) {
@@ -229,12 +231,14 @@ private fun DrawScope.drawCloud(x: Float, y: Float, scale: Float, color: Color) 
 
 private fun DrawScope.drawTopHud(state: GameState) {
     var x = 28f
-    val y = 120f
+    val y = 168f
+    val oldSize = hudPaint.textSize
+    hudPaint.textSize = 30f
     fun tag(label: String, sec: String, bg: Color) {
         val tw = hudPaint.measureText("$label $sec")
-        drawRoundRect(bg.copy(alpha = 0.82f), topLeft = Offset(x, y - 22f), size = Size(tw + 18f, 30f), cornerRadius = CornerRadius(6f, 6f))
-        drawContext.canvas.nativeCanvas.drawText("$label $sec", x + 9f, y, hudPaint)
-        x += tw + 28f
+        drawRoundRect(bg.copy(alpha = 0.84f), topLeft = Offset(x, y - 28f), size = Size(tw + 26f, 40f), cornerRadius = CornerRadius(8f, 8f))
+        drawContext.canvas.nativeCanvas.drawText("$label $sec", x + 13f, y, hudPaint)
+        x += tw + 36f
     }
     for (ap in state.activePowers) {
         val sec = if (ap.remainingMs < 0) "∞" else "${(ap.remainingMs / 1000f).toInt() + 1}s"
@@ -242,6 +246,7 @@ private fun DrawScope.drawTopHud(state: GameState) {
     }
     if (state.invincibilityMs > 0f) tag("INV", "${(state.invincibilityMs / 1000f).toInt() + 1}s", Color(0xFFFFD54F))
     if (state.nitroMs > 0f) tag("NITRO", "${(state.nitroMs / 1000f).toInt() + 1}s", Color(0xFFFF7043))
+    hudPaint.textSize = oldSize
     if (state.toastMs > 0f && state.toastText.isNotEmpty()) {
         val alpha = ((state.toastMs / 400f).coerceIn(0f, 1f))
         hudToastPaint.alpha = (alpha * 240).toInt()
@@ -445,7 +450,7 @@ private fun DrawScope.drawSpellFrontFx(state: GameState) {
         if (l.delayMs > 0f) continue
         val top = -10f
         if (!l.impacted) {
-            val k = (1f - (l.strikeMs / Balance.THUNDER_STRIKE_MS)).coerceIn(0f, 1f)
+            val k = (1f - (l.strikeMs / Balance.THUNDER_BOLT_STRIKE_MS)).coerceIn(0f, 1f)
             val tipY = top + (l.targetY - top) * k
             drawBolt(l, top, tipY, 1f, 6f)
         } else {
@@ -502,6 +507,46 @@ private fun DrawScope.drawArrows(state: GameState) {
         // sparkle
         val tw = (sin(a.y * 0.11f).toFloat() + 1f) * 0.5f
         drawCircle(Color.White.copy(alpha = 0.6f + 0.4f * tw), radius = 2.5f, center = Offset(a.x, tipY + 2f))
+    }
+}
+
+private fun DrawScope.drawThunder(state: GameState) {
+    if (state.thunders.isEmpty()) return
+    val top = 0f
+    val bottom = state.groundTop()
+    for (t in state.thunders) {
+        val x = t.x
+        if (t.warnMs > 0f) {
+            val p = (t.warnMs / Balance.THUNDER_BOLT_WARN_MS).coerceIn(0f, 1f)
+            val alpha = (0.25f + 0.45f * (1f - p)).coerceIn(0.15f, 0.8f)
+            val color = Color(0xFFFFF176).copy(alpha = alpha)
+            drawLine(color, Offset(x, top + 20f), Offset(x, bottom), strokeWidth = 3f)
+            drawCircle(color, radius = 10f, center = Offset(x, top + 26f))
+            drawLine(color, Offset(x - 14f, top + 42f), Offset(x + 14f, top + 42f), strokeWidth = 3f)
+            // ground marker
+            drawRoundRect(color.copy(alpha = alpha * 0.7f), topLeft = Offset(x - Balance.THUNDER_BOLT_WIDTH / 2f, bottom - 8f), size = Size(Balance.THUNDER_BOLT_WIDTH, 8f), cornerRadius = CornerRadius(2f,2f))
+        } else {
+            val p = (t.strikeMs / Balance.THUNDER_BOLT_STRIKE_MS).coerceIn(0f, 1f)
+            val a = (0.35f + 0.65f * p)
+            val bolt = Color(0xFFFFF59D)
+            val glow = Color(0xFFB3E5FC)
+            // glow column
+            drawRect(glow.copy(alpha = 0.18f * a), topLeft = Offset(x - Balance.THUNDER_BOLT_WIDTH * 0.9f, top), size = Size(Balance.THUNDER_BOLT_WIDTH * 1.8f, bottom - top))
+            // jagged bolt
+            val seg = 7
+            val step = (bottom - top) / seg
+            var px = x
+            var py = top
+            for (i in 0 until seg) {
+                val nx = x + ((i % 2) * 2 - 1) * 18f * (if (i == seg - 1) 0f else 1f)
+                val ny = py + step
+                drawLine(bolt.copy(alpha = a), Offset(px, py), Offset(nx, ny), strokeWidth = 8f)
+                drawLine(Color.White.copy(alpha = a), Offset(px, py), Offset(nx, ny), strokeWidth = 3f)
+                px = nx; py = ny
+            }
+            // impact flash
+            drawRoundRect(bolt.copy(alpha = 0.35f * a), topLeft = Offset(x - Balance.THUNDER_BOLT_WIDTH, bottom - 24f), size = Size(Balance.THUNDER_BOLT_WIDTH * 2f, 24f), cornerRadius = CornerRadius(4f,4f))
+        }
     }
 }
 

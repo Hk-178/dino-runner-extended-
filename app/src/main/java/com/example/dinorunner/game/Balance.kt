@@ -119,6 +119,13 @@ object Balance {
     const val ENEMY_KILL_COIN = 3
     const val HAWK_DIVE_SPEED = 520f
 
+    // Insane-only random thunder strikes
+    const val THUNDER_STORM_MIN_MS = 2200f
+    const val THUNDER_STORM_MAX_MS = 4800f
+    const val THUNDER_BOLT_WARN_MS = 700f
+    const val THUNDER_BOLT_STRIKE_MS = 260f
+    const val THUNDER_BOLT_WIDTH = 54f
+
     // Books (M3; v1.5 spells + diamonds). BOOK_STUDY_COINS kept for old-save field fallback only.
     const val BOOK_PRICE = 120
     const val BOOK_STUDY_COINS = 80
