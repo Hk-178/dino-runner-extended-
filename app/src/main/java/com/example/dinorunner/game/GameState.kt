@@ -137,25 +137,65 @@ data class ArrowShot(
     var vy: Float = 1400f,
     var alive: Boolean = true,
     var hit: Boolean = false,
-    var hitMs: Float = 0f
+    var hitMs: Float = 0f,
+    val pierce: Boolean = false
+)
+
+/** Rare collectible currency used to upgrade spell books. x/y are the sprite centre. */
+data class DiamondItem(
+    var x: Float,
+    var y: Float,
+    var bob: Float = Random.nextFloat() * 6.28f
+) {
+    fun hitbox(): Rect = Rect(x - 16f, y - 16f, x + 16f, y + 16f)
+}
+
+/** Falling meteor visual + delayed area impact for the Red Tome spell. */
+data class MeteorFx(
+    val x: Float,
+    val groundY: Float,
+    var delayMs: Float,
+    var fallMs: Float,
+    var impacted: Boolean = false,
+    var lifeMs: Float = 0f
+)
+
+/** Jagged sky bolt for the Purple Spellbook; strikes when [strikeMs] runs out. */
+data class LightningFx(
+    val x: Float,
+    val targetY: Float,
+    var delayMs: Float,
+    var strikeMs: Float,
+    var impacted: Boolean = false,
+    var fadeMs: Float = 0f,
+    val seed: Int = 0
+)
+
+/** Expanding azure blast ring for the Azure Codex. */
+data class ShockwaveFx(
+    val cx: Float,
+    val cy: Float,
+    var lifeMs: Float,
+    val maxLifeMs: Float,
+    val maxRadius: Float
 )
 
 data class BookOffer(
     val id: String,
     val name: String,
     val price: Int = Balance.BOOK_PRICE,
-    val skillId: String = "arrow_from_god",
+    val skillId: String = SpellCatalog.SKILL_METEOR,
     val variant: Int = 0 // persistent book sprite variant (0 until BookArt.VARIANTS-1)
 )
 
 data class OwnedBook(
     val id: String,
     val name: String,
-    val skillId: String = "arrow_from_god",
-    var runsStudied: Int = 0, // coin-progress toward study
+    val skillId: String = SpellCatalog.SKILL_METEOR,
+    var runsStudied: Int = 0, // legacy v1.4 study field (kept for save compatibility)
     var requiredRuns: Int = Balance.BOOK_STUDY_COINS,
-    var studied: Boolean = false,
-    var revealed: Boolean = false,
+    var studied: Boolean = true,
+    var revealed: Boolean = true,
     val variant: Int = 0 // persistent book sprite variant carried from the shop offer
 )
 
@@ -347,8 +387,8 @@ val ACHIEVEMENTS: List<AchievementDef> = listOf(
     AchievementDef("unstoppable", "Unstoppable", "Invincibility uses", Balance.ACH_UNSTOPPABLE),
     AchievementDef("speed_demon", "Speed Demon", "Nitro uses", Balance.ACH_SPEED_DEMON),
     AchievementDef("archer", "Archer", "Arrows fired", Balance.ACH_ARCHER),
-    AchievementDef("scholar", "Scholar", "Books studied", Balance.ACH_SCHOLAR),
-    AchievementDef("skill_master", "Skill Master", "Skill levels", Balance.ACH_SKILL_MASTER),
+    AchievementDef("scholar", "Scholar", "Spell books owned", Balance.ACH_SCHOLAR),
+    AchievementDef("skill_master", "Skill Master", "Total spell levels", Balance.ACH_SKILL_MASTER),
     AchievementDef("collector_chars", "Character Collector", "Characters owned", Balance.ACH_COLLECTOR_CHARS)
 )
 
@@ -367,21 +407,26 @@ fun generateBookName(seed: Long, index: Int): String {
     return "$pre $a$mid$b"
 }
 
-fun generateShopBooks(seed: Long): MutableList<BookOffer> {
+fun generateShopBooks(seed: Long, ownedVariants: Set<Int> = emptySet()): MutableList<BookOffer> {
     val list = mutableListOf<BookOffer>()
     val variants = BookArt.VARIANTS
-    val slots = Balance.BOOK_SHOP_SLOTS
-    // Seeded rotation + even stride so every batch spreads across the sprite variants
-    // and never repeats inside one shop refresh (6 variants / 3 slots = stride 2).
+    val available = (0 until variants).filter { it !in ownedVariants }
+    if (available.isEmpty()) return list
+    val slots = minOf(Balance.BOOK_SHOP_SLOTS, available.size)
+    // Seeded rotation with a stride coprime to 6 (5) so every refresh offers unique
+    // variants, never repeats inside one batch and covers all 6 over a rotation of seeds.
     val start = kotlin.random.Random(seed).nextInt(variants)
-    val stride = maxOf(1, variants / maxOf(1, slots))
-    for (i in 0 until slots) {
-        val variant = (start + i * stride) % variants
+    var i = 0
+    for (step in 0 until variants) {
+        if (list.size >= slots) break
+        val variant = (start + step * 5) % variants
+        if (variant !in available) continue
+        val def = SpellCatalog.forVariant(variant)
         list.add(
             BookOffer(
-                id = "book_${seed}_$i",
+                id = "book_${seed}_${i++}",
                 name = generateBookName(seed, i),
-                skillId = "arrow_from_god",
+                skillId = def.skillId,
                 variant = variant
             )
         )
@@ -468,30 +513,40 @@ class GameState {
     var toastText: String = ""
     var toastMs: Float = 0f
 
+    // v1.5 spell books / diamonds
+    var diamonds by mutableIntStateOf(0)
+    var selectedBookId: String? = null
+    val diamondsOnField = mutableListOf<DiamondItem>()
+    var diamondCooldown: Float = Balance.DIAMOND_FIRST_MS
+    var spellCooldownMs: Float = 0f
+    var castSlowMoMs: Float = 0f
+    var castMs: Float = 0f
+    var castVariant: Int = 0
+    var castName: String = ""
+    var spellFlashMs: Float = 0f
+    var spellFlashColor: Long = 0xFFFFF59D
+    var laserMs: Float = 0f
+    var floatMs: Float = 0f
+    var enemyBlockMs: Float = 0f
+    val meteors = mutableListOf<MeteorFx>()
+    val lightnings = mutableListOf<LightningFx>()
+    val shockwaves = mutableListOf<ShockwaveFx>()
+
     // M3 enemies/skills/books
     val enemies = mutableListOf<Enemy>()
     val arrows = mutableListOf<ArrowShot>()
     var enemySpawnCooldown: Float = 2500f
     var enemyWarnMs: Float = 0f
     var enemyWarnType: EnemyType? = null
-    var arrowCooldownMs: Float = 0f
-    var arrowFlashMs: Float = 0f
-    val skills: MutableList<SkillState> = mutableListOf(SkillState("arrow_from_god"))
+    val skills: MutableList<SkillState> = SpellCatalog.defaultSkills()
     var shopBooks: MutableList<BookOffer> = mutableListOf()
     var library: MutableList<OwnedBook> = mutableListOf()
 
     // debug overlay (v1.4): draw run/duck hitboxes during a run
     var debugHitboxes: Boolean = false
 
-    // non-persisted: true only in the FULL_UNLOCK test build (keeps collector_chars unearned)
+    // non-persisted: true only in the FULL_UNLOCK test build (keeps achievements unearned)
     var testUnlock: Boolean = false
-
-    // v1.4 skill reveal animation (book sprite opens -> arrow skill milestone)
-    var revealMs: Float = 0f
-    var revealVariant: Int = 0
-    var revealLevel: Int = 0
-    var revealMastered: Boolean = false
-    var revealBookName: String = ""
 
     // stats (lifetime)
     var birdsDodgedRun: Int = 0
@@ -551,14 +606,23 @@ class GameState {
         nitroEaseMs = 0f
         toastText = ""
         toastMs = 0f
-        revealMs = 0f
         enemies.clear()
         arrows.clear()
+        diamondsOnField.clear()
+        diamondCooldown = Balance.DIAMOND_FIRST_MS
+        spellCooldownMs = 0f
+        castSlowMoMs = 0f
+        castMs = 0f
+        spellFlashMs = 0f
+        laserMs = 0f
+        floatMs = 0f
+        enemyBlockMs = 0f
+        meteors.clear()
+        lightnings.clear()
+        shockwaves.clear()
         enemySpawnCooldown = 2500f
         enemyWarnMs = 0f
         enemyWarnType = null
-        arrowCooldownMs = 0f
-        arrowFlashMs = 0f
     }
 
     fun resetToReady() {
@@ -591,13 +655,22 @@ class GameState {
         nitroEaseMs = 0f
         toastText = ""
         toastMs = 0f
-        revealMs = 0f
         enemies.clear()
         arrows.clear()
+        diamondsOnField.clear()
+        diamondCooldown = Balance.DIAMOND_FIRST_MS
+        spellCooldownMs = 0f
+        castSlowMoMs = 0f
+        castMs = 0f
+        spellFlashMs = 0f
+        laserMs = 0f
+        floatMs = 0f
+        enemyBlockMs = 0f
+        meteors.clear()
+        lightnings.clear()
+        shockwaves.clear()
         enemyWarnMs = 0f
         enemyWarnType = null
-        arrowCooldownMs = 0f
-        arrowFlashMs = 0f
         redrawTick++
     }
 
@@ -607,7 +680,10 @@ class GameState {
     fun hasActiveEffects(): Boolean =
         shakeMs > 0f || flashMs > 0f || milestoneBlinkMs > 0f ||
             particles.isNotEmpty() || abs(nightFactor - targetNight) > 0.001f ||
-            toastMs > 0f || arrowFlashMs > 0f || arrows.isNotEmpty() || revealMs > 0f
+            toastMs > 0f || spellFlashMs > 0f || arrows.isNotEmpty() ||
+            castMs > 0f || castSlowMoMs > 0f || laserMs > 0f || floatMs > 0f ||
+            meteors.isNotEmpty() || lightnings.isNotEmpty() || shockwaves.isNotEmpty() ||
+            diamondsOnField.isNotEmpty() || enemyBlockMs > 0f
 
     fun ensureWorld(w: Float, h: Float) {
         if (world.width == w && world.height == h) return
@@ -653,6 +729,8 @@ class GameState {
             val ease = (nitroEaseMs / Balance.NITRO_EASE_OUT_MS).coerceIn(0f, 1f)
             m *= (1f + (Balance.NITRO_SPEED_MULT - 1f) * ease)
         }
+        // Opening a book briefly slows the world: the cast reads as a slow-motion beat.
+        if (castSlowMoMs > 0f) m *= Balance.CAST_SLOWMO_MULT
         return m
     }
     fun scoreMultiplier(): Float = if (nitroMs > 0f) Balance.NITRO_SCORE_MULT else 1f
@@ -666,21 +744,25 @@ class GameState {
     fun achievementProgress(id: String): AchievementProgress? = achievements.find { it.id == id }
 
     fun skill(id: String): SkillState? = skills.find { it.id == id }
-    fun arrowSkill(): SkillState? = skill("arrow_from_god")
+    fun arrowSkill(): SkillState? = skill(SpellCatalog.SKILL_ARROW)
 
-    /** Book sprite variant used for the in-run skill button: the first mastered book, else 0. */
-    fun skillBookVariant(): Int = library.firstOrNull { it.revealed }?.variant ?: 0
-    fun arrowVolleyCount(): Int {
-        val lvl = arrowSkill()?.level ?: 0
-        return when {
-            lvl >= 5 -> Balance.ARROW_VOLLEY_L5
-            lvl >= 3 -> Balance.ARROW_VOLLEY_L3
-            else -> Balance.ARROW_VOLLEY_L1
-        }
+    /** The single owned spell book equipped for the next/current run. */
+    fun selectedBook(): OwnedBook? = selectedBookId?.let { id -> library.find { it.id == id } }
+    fun selectedSpell(): SpellDef? = selectedBook()?.let { SpellCatalog.forVariant(it.variant) }
+    fun selectedBookVariant(): Int = selectedBook()?.variant ?: -1
+
+    /** Owned book for a variant, preferring the equipped copy if several legacy copies exist. */
+    fun bookForVariant(variant: Int): OwnedBook? =
+        selectedBook()?.takeIf { it.variant == variant } ?: library.lastOrNull { it.variant == variant }
+
+    fun bookLevel(book: OwnedBook): Int {
+        val sk = skill(book.skillId) ?: return 1
+        return if (sk.learned) sk.level.coerceIn(1, SpellCatalog.MAX_LEVEL) else 1
     }
-    fun arrowCooldownMax(): Float {
-        val lvl = arrowSkill()?.level ?: 0
-        return if (lvl >= 5) Balance.ARROW_COOLDOWN_L5_MS else Balance.ARROW_COOLDOWN_MS
-    }
-    fun arrowPierces(): Boolean = (arrowSkill()?.level ?: 0) >= 5
+
+    /** Sum of levels across owned spell books (max 6 books x 5 = 30). */
+    fun totalSpellLevels(): Int = library.distinctBy { it.variant }.sumOf { bookLevel(it) }
+
+    fun selectedSpellCooldownMax(): Float =
+        selectedBook()?.let { SpellCatalog.cooldownMs(it.variant, bookLevel(it)) } ?: 0f
 }

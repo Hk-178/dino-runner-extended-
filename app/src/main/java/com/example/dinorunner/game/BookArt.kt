@@ -82,7 +82,8 @@ fun BookSprite(
     open: Boolean = false,
     glow: Boolean = false,
     size: Dp = 56.dp,
-    timeMs: Long = 0L
+    timeMs: Long = 0L,
+    glowColor: Color? = null
 ) {
     val pal = BookArt.palette(variant)
     val v = ((variant % BookArt.VARIANTS) + BookArt.VARIANTS) % BookArt.VARIANTS
@@ -103,7 +104,7 @@ fun BookSprite(
 
         // ---- glow / study halo behind the book
         if (glow) {
-            val halo = pal.emblem.copy(alpha = 0.16f + 0.20f * pulse)
+            val halo = (glowColor ?: pal.emblem).copy(alpha = 0.16f + 0.20f * pulse)
             r(2, 2, 24, 24, halo)
             r(4, 0, 20, 28, halo.copy(alpha = halo.alpha * 0.55f))
             val spark = pal.trimLight.copy(alpha = 0.65f + 0.35f * pulse)
@@ -307,64 +308,4 @@ fun BookSprite(
         r(11, 6, 6, 1, pal.trim)
         r(13, 6, 2, 1, pal.gem)
     }
-}
-
-/** In-run reveal animation shown when a book finishes studying and levels the Arrow skill. */
-@Composable
-fun SkillRevealOverlay(state: GameState, modifier: Modifier = Modifier) {
-    val ms = state.revealMs
-    if (ms <= 0f) return
-    val total = 2200f
-    val t = (1f - (ms / total)).coerceIn(0f, 1f) // 0 -> 1 over the animation lifetime
-    val open = t > 0.30f
-    val pop = when {
-        t < 0.25f -> 0.6f + (t / 0.25f) * 0.5f
-        t < 0.45f -> 1.1f - ((t - 0.25f) / 0.20f) * 0.1f
-        else -> 1f
-    }
-    val alpha = if (t > 0.82f) ((1f - t) / 0.18f).coerceIn(0f, 1f) else 1f
-    val nowMs = System.currentTimeMillis()
-    androidx.compose.foundation.layout.Box(modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-            // soft scrim + radial rays behind the book
-            drawRect(Color(0x33202020).copy(alpha = 0.40f * alpha))
-            val cx = size.width / 2f
-            val cy = size.height * 0.44f
-            val rays = 12
-            for (i in 0 until rays) {
-                val ang = (i * (Math.PI * 2 / rays) + t * 1.4).toFloat()
-                val len = size.height * (0.30f + 0.06f * sin(nowMs * 0.01 + i).toFloat())
-                val col = if (i % 2 == 0) Color(0xFFFFD54F) else Color(0xFF7FE7FF)
-                drawLine(
-                    col.copy(alpha = 0.35f * alpha),
-                    Offset(cx, cy),
-                    Offset(cx + kotlin.math.cos(ang).toFloat() * len, cy + kotlin.math.sin(ang).toFloat() * len * 0.72f),
-                    strokeWidth = 4f
-                )
-            }
-        }
-        androidx.compose.foundation.layout.Column(
-            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
-            modifier = Modifier.padding(0.dp)
-        ) {
-            BookSprite(
-                variant = state.revealVariant,
-                open = open,
-                glow = true,
-                size = (128f * pop).dp,
-                timeMs = nowMs
-            )
-            Spacer14()
-            val title = if (state.revealMastered) "MASTERED! +120 COINS" else "ARROW FROM GOD  LV ${state.revealLevel}"
-            PixelText(title, 11.sp, Color(0xFF535353).copy(alpha = alpha), align = androidx.compose.ui.text.style.TextAlign.Center)
-            if (state.revealBookName.isNotBlank()) {
-                PixelText(state.revealBookName.uppercase(), 7.sp, Color(0xFF9B9B9B).copy(alpha = alpha), align = androidx.compose.ui.text.style.TextAlign.Center)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Spacer14() {
-    androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
 }

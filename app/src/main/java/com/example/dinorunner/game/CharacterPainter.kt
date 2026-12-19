@@ -141,36 +141,44 @@ object CharacterPainter {
         val BELT = 0xFF7B5E36.toInt()
 
         if (pose == "duck") {
-            val G = 15
+            // Low sliding lunge (34x15): horizontal body, head thrust forward, cape streaming back-up.
             val f2 = frame and 1
-            // cape draped behind crouched body
-            p.poly(OUTLINE, 13, 4, 5, 5, 1, 10, 3, 14, 9, 14, 14, 11, 18, 8)
-            p.poly(CAPE, 13, 5, 6, 6, 3, 10, 5, 13, 10, 13, 15, 10, 17, 8)
-            p.seg(11, 6, 6 + f2, 12, 1, CAPE_SHADE)
-            p.seg(14, 7, 11, 12, 1, CAPE_SHADE)
-            // folded legs
-            p.seg(15, 10, 11, 12, 4, OUTLINE); p.seg(15, 10, 11, 12, 2, WRAP_SHADE)
-            p.seg(20, 10, 25, 12, 4, OUTLINE); p.seg(20, 10, 25, 12, 2, WRAP)
-            p.r(9, 12, 5, 2, OUTLINE); p.r(10, 12, 3, 2, WRAP_SHADE)
-            p.r(24, 12, 6, 2, OUTLINE); p.r(25, 12, 4, 2, WRAP)
-            // torso crouched
-            p.poly(OUTLINE, 12, 5, 23, 5, 24, 10, 22, 12, 13, 12, 11, 9)
-            p.poly(ARMOR_DEEP, 13, 6, 22, 6, 23, 9, 21, 11, 14, 11, 12, 9)
-            p.r(14, 6, 7, 3, ARMOR)
-            p.r(15, 7, 4, 1, ARMOR_LIGHT)
-            p.dots(listOf(".###", "##..", "##..", ".##."), 14, 7, GOLD)
-            p.r(12, 10, 11, 1, BELT); p.r(17, 10, 2, 1, GOLD)
-            // head cowl
-            p.oval(19, 1, 12, 11, OUTLINE)
-            p.oval(20, 2, 10, 9, CAPE)
-            p.r(22, 4, 7, 5, FACE)
-            p.r(22, 3, 5, 2, CAPE)
-            p.r(23, 5, 2, 1, EYE); p.r(26, 5, 1, 1, EYE)
-            p.seg(21, 4, 21, 9, 1, CAPE_SHADE)
-            p.px(30, 3, CAPE_SHADE)
-            // bracing arm
-            arm(p, 22, 7, 28, 10, 3, WRAP, ARMOR_DARK, OUTLINE)
-            p.r(27, 9, 3, 3, CAPE)
+            // streaming cape behind and above the back
+            p.poly(OUTLINE, 1, 13, 4, 8, 11, 6, 15, 9, 12, 13, 5, 14)
+            p.poly(CAPE, 2, 12, 5, 9, 10, 7, 13, 9, 11, 12, 5, 13)
+            p.poly(CAPE_SHADE, 4, 10, 9, 8, 11, 9, 8, 12, 4, 13)
+            p.seg(6, 9, 10, 8, 1, CAPE_LIGHT)
+            p.seg(4, 12, 8, 11 + f2, 1, CAPE_SHADE)
+            // trailing leg stretched back along the ground
+            p.seg(13, 10, 7, 12 + f2, 4, OUTLINE); p.seg(13, 10, 7, 12 + f2, 2, ARMOR_MID)
+            p.r(3, 12 + f2, 5, 2, OUTLINE); p.r(4, 12 + f2, 3, 1, ARMOR)
+            p.px(3, 13 + f2, GOLD)
+            // bent front knee tucked under the chest
+            p.seg(18, 10, 21, 12 - f2, 4, OUTLINE); p.seg(18, 10, 21, 12 - f2, 2, ARMOR)
+            p.r(20, 12 - f2, 5, 2, OUTLINE); p.r(21, 12 - f2, 4, 1, ARMOR_LIGHT)
+            // flat horizontal torso
+            p.poly(OUTLINE, 11, 8, 21, 6, 26, 8, 24, 12, 12, 12)
+            p.poly(ARMOR_DARK, 12, 8, 21, 7, 24, 9, 22, 11, 13, 11)
+            p.r(14, 8, 7, 2, ARMOR); p.r(15, 8, 4, 1, ARMOR_LIGHT)
+            p.r(12, 10, 10, 2, BELT); p.r(16, 10, 2, 1, GOLD)
+            p.px(13, 10, GOLD_LIGHT)
+            // crescent crest on the shoulder/back
+            p.r(11, 9, 2, 2, GOLD); p.px(11, 9, GOLD_LIGHT)
+            // cowl stretched low and forward
+            p.oval(22, 5, 11, 9, OUTLINE)
+            p.oval(23, 6, 9, 7, CAPE)
+            p.r(24, 6, 5, 1, CAPE_LIGHT)
+            p.r(26, 8, 5, 2, FACE)
+            p.px(27, 8, EYE); p.px(30, 8, EYE)
+            p.r(24, 9, 4, 1, CAPE_SHADE)
+            p.px(31, 7, CAPE_SHADE)
+            // shield tucked low in front, scraping the floor
+            p.oval(27, 9, 6, 5, OUTLINE)
+            p.oval(28, 10, 4, 3, ARMOR)
+            p.r(29, 11, 2, 1, GOLD)
+            // bracing arm reaching to the ground
+            p.seg(19, 9, 23, 13, 3, OUTLINE); p.seg(19, 9, 23, 13, 2, WRAP)
+            p.r(22, 12, 3, 2, ARMOR_DARK)
             return
         }
 
@@ -850,29 +858,38 @@ object CharacterPainter {
         }
 
         if (pose == "duck") {
-            // deep crouch
-            p.poly(OUT, 9, 6, 13, 4, 22, 4, 25, 8, 22, 12, 12, 12, 9, 10)
-            p.poly(RED, 11, 6, 14, 5, 21, 5, 23, 8, 21, 11, 13, 11, 10, 9)
-            p.poly(BLUE, 12, 9, 22, 9, 21, 12, 12, 12)
-            p.r(14, 7, 4, 3, RED_L)
-            p.dots(SPIDER_EMBLEM, 14, 7, BLACK)
-            // folded legs
-            p.seg(15, 11, 11, 13, 4, OUT); p.seg(15, 11, 11, 13, 2, BLUE_D)
-            p.seg(21, 11, 25, 13, 4, OUT); p.seg(21, 11, 25, 13, 2, BLUE)
-            p.r(9, 13, 5, 2, RED_D); p.r(24, 13, 6, 2, RED)
-            // head low
-            p.oval(19, 1, 11, 10, OUT)
-            p.oval(20, 2, 9, 8, RED)
-            p.seg(24, 2, 24, 8, 1, WEB)
-            p.seg(21, 5, 28, 5, 1, WEB)
-            // eyes
-            p.poly(OUT, 21, 5, 23, 4, 25, 6, 23, 7)
-            p.poly(EYE_W, 22, 5, 23, 5, 24, 6, 23, 6)
-            p.poly(OUT, 26, 5, 28, 4, 29, 6, 27, 7)
-            p.poly(EYE_W, 27, 5, 28, 5, 28, 6, 27, 6)
-            // arm bracing
-            p.seg(22, 8, 29, 11, 3, OUT); p.seg(22, 8, 29, 11, 2, BLUE)
-            p.r(28, 10, 3, 3, RED_D)
+            // Low crawling slide (34x15): belly near the floor, head & web-arm leading forward.
+            val f2 = frame and 1
+            // trailing legs tucked and kicking back
+            p.seg(14, 9, 7, 10 + f2, 4, OUT); p.seg(14, 9, 7, 10 + f2, 2, BLUE_D)
+            p.r(3, 10 + f2, 5, 2, OUT); p.r(4, 10 + f2, 4, 1, RED_D)
+            p.seg(15, 11, 11, 13 - f2, 4, OUT); p.seg(15, 11, 11, 13 - f2, 2, BLUE)
+            p.r(7, 13 - f2, 5, 2, OUT)
+            // thin flat torso skimming the ground
+            p.poly(OUT, 11, 8, 21, 6, 26, 8, 24, 13, 11, 13)
+            p.poly(RED, 12, 8, 21, 7, 24, 9, 22, 12, 12, 12)
+            p.poly(BLUE, 12, 11, 22, 11, 23, 13, 12, 13)
+            // chest spider mark
+            p.px(17, 9, BLACK); p.px(19, 9, BLACK); p.r(18, 9, 1, 2, BLACK)
+            p.px(16, 10, BLACK); p.px(20, 10, BLACK)
+            // head low, chin forward
+            p.oval(20, 5, 11, 9, OUT)
+            p.oval(21, 6, 9, 7, RED)
+            p.seg(25, 6, 25, 12, 1, WEB)
+            p.seg(22, 9, 29, 9, 1, WEB)
+            p.seg(23, 11, 27, 11, 1, WEB)
+            // narrowed determined eyes
+            p.poly(OUT, 22, 8, 25, 7, 27, 8, 25, 9)
+            p.poly(EYE_W, 23, 8, 25, 8, 26, 8, 25, 8)
+            p.poly(OUT, 28, 8, 30, 7, 32, 8, 30, 9)
+            p.poly(EYE_W, 29, 8, 30, 8, 31, 8, 30, 8)
+            // red mask edge / brow highlight
+            p.r(22, 6, 5, 1, RED_L)
+            // web-shooting arm stretched forward-down to brace
+            p.seg(21, 10, 29, 12, 3, OUT); p.seg(21, 10, 29, 12, 2, BLUE)
+            p.r(28, 11, 4, 3, OUT); p.r(29, 12, 3, 1, RED_D)
+            // web line shooting from the wrist
+            p.seg(32, 11, 33, 10, 1, EYE_W)
             return
         }
 

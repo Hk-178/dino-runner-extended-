@@ -305,8 +305,9 @@ fun ControlButtons(
 ) {
     val base = 76.dp * state.settings.buttonScale
     val small = base * 0.68f
-    val skill = state.arrowSkill()
-    val showSkill = onSkill != null && skill != null && skill.learned
+    val book = state.selectedBook()
+    val spellReady = book != null && (state.skill(book.skillId)?.learned == true)
+    val showSkill = onSkill != null && spellReady
     val showInv = onInvincibility != null && (state.invincibilityCount > 0 || state.invincibilityMs > 0f)
     val align = if (state.settings.leftHanded) Alignment.Start else Alignment.End
     Column(horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -351,9 +352,12 @@ private fun InvButton(state: GameState, size: androidx.compose.ui.unit.Dp, onCli
 
 @Composable
 private fun SkillButton(state: GameState, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
-    val cd = state.arrowCooldownMs
-    val maxCd = state.arrowCooldownMax().coerceAtLeast(1f)
+    val book = state.selectedBook() ?: return
+    val lvl = state.bookLevel(book)
+    val cd = state.spellCooldownMs
+    val maxCd = SpellCatalog.cooldownMs(book.variant, lvl).coerceAtLeast(1f)
     val ready = cd <= 0f
+    val spellColor = Color(SpellCatalog.forVariant(book.variant).color)
     Box(
         modifier = Modifier
             .size(size)
@@ -363,12 +367,13 @@ private fun SkillButton(state: GameState, size: androidx.compose.ui.unit.Dp, onC
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             BookSprite(
-                variant = state.skillBookVariant(),
-                open = true,
+                variant = book.variant,
+                open = ready,
                 glow = ready,
-                size = if (size.value >= 50f) 28.dp else 22.dp
+                size = if (size.value >= 50f) 28.dp else 22.dp,
+                glowColor = spellColor
             )
-            PixelText("L${state.arrowSkill()?.level ?: 0}", 6.sp, if (ready) DinoUi.Ink else DinoUi.Dim)
+            PixelText("L$lvl", 6.sp, if (ready) DinoUi.Ink else DinoUi.Dim)
         }
         if (!ready) {
             val frac = (cd / maxCd).coerceIn(0f, 1f)

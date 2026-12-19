@@ -54,9 +54,10 @@ fun HomeScreen(
     onCharacters: () -> Unit,
     onShop: () -> Unit,
     onCollection: () -> Unit,
-    onAchievements: () -> Unit,
+    onLoadout: () -> Unit,
     onSettings: () -> Unit,
-    onDebug: () -> Unit = {}
+    onDebug: () -> Unit = {},
+    equippedSpell: String? = null
 ) {
     Box(
         Modifier
@@ -91,9 +92,16 @@ fun HomeScreen(
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                PixelButton("ACHIEVEMENTS", onAchievements, size = 8.sp)
+                PixelButton("LOADOUT", onLoadout, size = 8.sp, minWidth = 96.dp)
                 PixelButton("SETTINGS", onSettings, size = 8.sp, minWidth = 96.dp)
             }
+            Spacer(Modifier.height(6.dp))
+            PixelText(
+                if (equippedSpell != null) "BOOK: $equippedSpell" else "NO SPELL BOOK EQUIPPED",
+                7.sp,
+                DinoUi.Dim,
+                align = TextAlign.Center
+            )
         }
     }
 }

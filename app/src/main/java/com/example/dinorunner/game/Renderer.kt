@@ -84,8 +84,9 @@ fun DrawScope.renderGame(state: GameState) {
     // coins
     for (c in state.coinsOnField) drawCoin(c)
 
-    // powerups
+    // powerups (pixel sprites) + rare diamonds
     for (p in state.powerUps) drawPowerUp(p, state)
+    drawDiamonds(state)
 
     // obstacles
     for (o in state.obstacles) drawObstacle(o, night)
@@ -93,8 +94,12 @@ fun DrawScope.renderGame(state: GameState) {
     // enemies
     for (e in state.enemies) drawEnemy(e, night)
 
+    // spell effects behind the dino? laser is drawn from the dino body, so after the dino below.
+    drawSpellGroundFx(state)
+
     // dino
     drawDino(state)
+    drawSpellFrontFx(state)
     if (LatencyProbe.pendingDraw) {
         val d = state.dino
         if (!d.onGround || d.ducking) LatencyProbe.onDrawIfPending(if (d.ducking) "DUCK" else "JUMP")
@@ -115,10 +120,23 @@ fun DrawScope.renderGame(state: GameState) {
     // enemy edge warning
     drawEnemyWarning(state)
 
-    // heavenly flash
-    if (state.arrowFlashMs > 0f) {
-        val a = (state.arrowFlashMs / Balance.ARROW_FLASH_MS).coerceIn(0f, 1f) * 0.35f
-        drawRect(Color(0xFFFFF9C4).copy(alpha = a))
+    // spell cast flash (colour of the cast book)
+    if (state.spellFlashMs > 0f) {
+        val a = (state.spellFlashMs / Balance.CAST_FLASH_MS).coerceIn(0f, 1f) * 0.32f
+        drawRect(Color(state.spellFlashColor).copy(alpha = a))
+    }
+
+    // slow-motion cast beat: cool vignette bars + banner while the book is open
+    if (state.castMs > 0f) {
+        val t = (state.castMs / Balance.CAST_BANNER_MS).coerceIn(0f, 1f)
+        val a = (t / 0.35f).coerceIn(0f, 1f) * 0.55f
+        val bar = h * 0.075f
+        drawRect(Color(0xFF0F1A2B).copy(alpha = a), topLeft = Offset(0f, 0f), size = Size(w, bar))
+        drawRect(Color(0xFF0F1A2B).copy(alpha = a), topLeft = Offset(0f, h - bar), size = Size(w, bar))
+        val slow = (state.castSlowMoMs / Balance.CAST_SLOWMO_MS).coerceIn(0f, 1f)
+        if (slow > 0.05f) {
+            drawRect(Color(0xFF7FE7FF).copy(alpha = 0.07f * slow))
+        }
     }
 
     // hit flash
@@ -128,6 +146,7 @@ fun DrawScope.renderGame(state: GameState) {
     }
 
     drawTopHud(state)
+    drawCastBanner(state, w, h)
 }
 
 private fun DrawScope.drawGroundDetails(state: GameState, w: Float, gy: Float, color: Color) {
@@ -274,16 +293,215 @@ private fun DrawScope.drawEnemy(e: Enemy, night: Float) {
     }
 }
 
+private val castBannerPaint = android.graphics.Paint().apply {
+    isAntiAlias = false
+    textAlign = android.graphics.Paint.Align.CENTER
+    textSize = 30f
+}
+
+private fun DrawScope.drawCastBanner(state: GameState, w: Float, h: Float) {
+    if (state.castMs <= 0f || state.castName.isEmpty()) return
+    val t = (state.castMs / Balance.CAST_BANNER_MS).coerceIn(0f, 1f)
+    val appear = (t / 0.25f).coerceIn(0f, 1f)
+    val alpha = (appear * 255f).toInt().coerceIn(0, 255)
+    val cy = h * 0.24f
+    val col = Color(state.castVariant.let { SpellCatalog.forVariant(it).color })
+    val bw = 460f
+    drawRoundRect(
+        color = Color(0xF01B1B1B).copy(alpha = 0.82f * appear),
+        topLeft = Offset(w / 2f - bw / 2f, cy - 34f),
+        size = Size(bw, 68f),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f)
+    )
+    drawRoundRect(
+        color = col.copy(alpha = 0.9f * appear),
+        topLeft = Offset(w / 2f - bw / 2f, cy - 34f),
+        size = Size(bw, 68f),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f),
+        style = Stroke(3f)
+    )
+    castBannerPaint.typeface = DinoUi.typeface
+    castBannerPaint.textSize = 22f
+    castBannerPaint.color = col.toArgb()
+    castBannerPaint.alpha = alpha
+    drawContext.canvas.nativeCanvas.drawText(state.castName, w / 2f, cy - 2f, castBannerPaint)
+    castBannerPaint.textSize = 12f
+    castBannerPaint.color = Color(0xFFFFFFFF).toArgb()
+    castBannerPaint.alpha = (alpha * 0.85f).toInt()
+    drawContext.canvas.nativeCanvas.drawText("CAST!", w / 2f, cy + 22f, castBannerPaint)
+    castBannerPaint.alpha = 255
+}
+
+private fun DrawScope.drawDiamonds(state: GameState) {
+    for (d in state.diamondsOnField) {
+        val bob = sin(d.bob) * 4f
+        val cy = d.y + bob
+        // sparkle halo so the rare diamond reads immediately
+        drawCircle(Color(0xFF80DEEA).copy(alpha = 0.22f), radius = 26f, center = Offset(d.x, cy))
+        PowerUpArt.drawDiamond(drawContext.canvas.nativeCanvas, d.x, cy, 34f)
+        val tw = ((sin(d.bob * 2.1f) + 1f) * 0.5f)
+        drawCircle(Color.White.copy(alpha = 0.5f + 0.5f * tw), radius = 2.5f, center = Offset(d.x + 12f, cy - 12f))
+    }
+}
+
+/** Ground-level spell visuals: meteor shadows, warnings and expanding tidal rings. */
+private fun DrawScope.drawSpellGroundFx(state: GameState) {
+    // meteor ground shadows grow as the rock approaches
+    for (m in state.meteors) {
+        if (m.delayMs > 0f || m.impacted) continue
+        val fall = (1f - (m.fallMs / Balance.METEOR_FALL_MS)).coerceIn(0f, 1f)
+        val r = (1f - fall) * 12f + 12f
+        drawOval(
+            color = Color(0xFF1B0F0A).copy(alpha = 0.25f + 0.35f * fall),
+            topLeft = Offset(m.x - r, m.groundY - r * 0.35f),
+            size = Size(r * 2f, r * 0.7f)
+        )
+    }
+    // tidal nova shockwave rings
+    for (s in state.shockwaves) {
+        val t = (1f - (s.lifeMs / s.maxLifeMs)).coerceIn(0f, 1f)
+        val r = s.maxRadius * (0.25f + 0.75f * t)
+        val a = (1f - t).coerceIn(0f, 1f)
+        drawCircle(Color(0xFF40C4FF).copy(alpha = 0.25f * a), radius = r, center = Offset(s.cx, s.cy))
+        drawCircle(Color(0xFFB3E5FC).copy(alpha = 0.85f * a), radius = r, center = Offset(s.cx, s.cy), style = Stroke(5f))
+        drawCircle(Color(0xFF7FE7FF).copy(alpha = 0.55f * a), radius = r * 0.72f, center = Offset(s.cx, s.cy), style = Stroke(3f))
+    }
+    // enemy warning flashes during the laser's no-spawn field
+    if (state.enemyBlockMs > 0f) {
+        val d = state.dino
+        val x = d.x + d.width
+        val top = state.groundTop() - 40f
+        val a = 0.3f + 0.2f * sin(state.scoreAccum * 0.4f).toFloat()
+        drawLine(Color(0xFF4DD0E1).copy(alpha = a), Offset(x, top), Offset(size.width, top), 2f)
+    }
+}
+
+/** Foreground spell visuals: meteors, lightning bolts, rune laser beam from the dino body. */
+private fun DrawScope.drawSpellFrontFx(state: GameState) {
+    val d = state.dino
+    val bodyX = d.x + d.width * 0.60f
+    val bodyY = d.y + d.height * 0.45f
+
+    // Gravity float: hovering aura + magentic rings
+    if (state.floatMs > 0f) {
+        val pulse = (sin(state.scoreAccum * 0.18f).toFloat() + 1f) * 0.5f
+        for (i in 0 until 3) {
+            val rx = 46f + i * 18f + pulse * 6f
+            drawOval(
+                color = Color(0xFF7FE7FF).copy(alpha = 0.55f - i * 0.13f),
+                topLeft = Offset(bodyX - rx, d.y + d.height + 14f + i * 8f),
+                size = Size(rx * 2f, 12f + i * 4f),
+                style = Stroke(2f)
+            )
+        }
+        drawCircle(Color(0xFF7FE7FF).copy(alpha = 0.16f + 0.08f * pulse), radius = 62f, center = Offset(bodyX, bodyY))
+    }
+
+    // Rune laser beam: thick glowing cyan-white beam from the body to the right edge
+    if (state.laserMs > 0f) {
+        val k = (state.laserMs / Balance.LASER_BEAM_MS).coerceIn(0f, 1f)
+        val grow = (1f - k).coerceIn(0f, 1f)
+        val half = 16f * (0.4f + 0.6f * grow)
+        val w = size.width
+        drawRect(Color(0xFF4DD0E1).copy(alpha = 0.28f), Offset(bodyX, bodyY - half * 2f), Size(w - bodyX, half * 4f))
+        drawRect(Color(0xFF80DEEA).copy(alpha = 0.65f), Offset(bodyX, bodyY - half), Size(w - bodyX, half * 2f))
+        drawRect(Color(0xFFE0F7FA), Offset(bodyX, bodyY - half * 0.4f), Size(w - bodyX, half * 0.8f))
+        // scan sparks along the beam
+        for (i in 0 until 6) {
+            val px = bodyX + 60f + ((state.scoreAccum * 900f + i * 173f) % (w - bodyX + 60f))
+            drawCircle(Color.White, radius = 3f + (i % 3), center = Offset(px, bodyY))
+        }
+    }
+
+    // Falling meteors + fiery impact puffs
+    for (m in state.meteors) {
+        if (m.delayMs > 0f) continue
+        if (!m.impacted) {
+            val fall = (1f - (m.fallMs / Balance.METEOR_FALL_MS)).coerceIn(0f, 1f)
+            val ey = m.groundY - 18f
+            val sy = m.groundY - 620f
+            val cx = m.x + (1f - fall) * 140f
+            val cy = sy + (ey - sy) * fall
+            // trail
+            for (i in 1..5) {
+                val tt = (fall - i * 0.035f).coerceAtLeast(0f)
+                val tx = m.x + (1f - tt) * 140f
+                val ty = sy + (ey - sy) * tt
+                drawCircle(Color(0xFFFF7043).copy(alpha = 0.35f - i * 0.05f), radius = 14f - i * 1.6f, center = Offset(tx, ty))
+            }
+            drawCircle(Color(0xFFFF7043), radius = 15f, center = Offset(cx, cy))
+            drawCircle(Color(0xFFFFCC80), radius = 10f, center = Offset(cx - 3f, cy - 3f))
+            drawCircle(Color(0xFFFFF59D), radius = 5f, center = Offset(cx - 5f, cy - 5f))
+        } else {
+            val t = (m.lifeMs / 300f).coerceIn(0f, 1f)
+            val r = 26f + (1f - t) * 54f
+            drawCircle(Color(0xFFFFB74D).copy(alpha = 0.65f * t), radius = r, center = Offset(m.x, m.groundY - 20f))
+            drawCircle(Color(0xFFFF7043).copy(alpha = 0.8f * t), radius = r * 0.6f, center = Offset(m.x, m.groundY - 20f), style = Stroke(4f))
+        }
+    }
+
+    // Jagged lightning bolts
+    for (l in state.lightnings) {
+        if (l.delayMs > 0f) continue
+        val top = -10f
+        if (!l.impacted) {
+            val k = (1f - (l.strikeMs / Balance.THUNDER_STRIKE_MS)).coerceIn(0f, 1f)
+            val tipY = top + (l.targetY - top) * k
+            drawBolt(l, top, tipY, 1f, 6f)
+        } else {
+            val t = (l.fadeMs / 200f).coerceIn(0f, 1f)
+            drawBolt(l, top, l.targetY, t, 4f)
+            val r = 26f + (1f - t) * 26f
+            drawCircle(Color(0xFFB388FF).copy(alpha = 0.55f * t), radius = r, center = Offset(l.x, l.targetY))
+            drawCircle(Color(0xFFEDE7F6).copy(alpha = 0.85f * t), radius = r * 0.5f, center = Offset(l.x, l.targetY), style = Stroke(3f))
+        }
+    }
+}
+
+private fun DrawScope.drawBolt(l: LightningFx, y0: Float, y1: Float, alpha: Float, width: Float) {
+    if (y1 <= y0) return
+    val segs = 9
+    var px = l.x
+    var py = y0
+    var s = l.seed
+    for (i in 1..segs) {
+        s = s * 1103515245 + 12345
+        val jitter = ((s ushr 8) % 41 - 20).toFloat() * (1f - i.toFloat() / (segs + 2))
+        val ny = y0 + (y1 - y0) * i / segs
+        val nx = l.x + jitter
+        drawLine(Color(0xFFB388FF).copy(alpha = 0.45f * alpha), Offset(px, py), Offset(nx, ny), width * 3f)
+        drawLine(Color(0xFFEDE7F6).copy(alpha = 0.95f * alpha), Offset(px, py), Offset(nx, ny), width)
+        px = nx
+        py = ny
+    }
+}
+
 private fun DrawScope.drawArrows(state: GameState) {
-    val color = Color(0xFFFFF176)
     for (a in state.arrows) {
         if (a.hit) {
-            drawCircle(Color(0xFFFFF59D), radius = 8f, center = Offset(a.x, a.y))
-        } else {
-            drawLine(color, Offset(a.x, a.y - 16f), Offset(a.x, a.y + 10f), strokeWidth = 3f)
-            drawLine(color, Offset(a.x, a.y + 10f), Offset(a.x - 4f, a.y + 2f), strokeWidth = 2f)
-            drawLine(color, Offset(a.x, a.y + 10f), Offset(a.x + 4f, a.y + 2f), strokeWidth = 2f)
+            val t = (a.hitMs / 150f).coerceIn(0f, 1f)
+            val r = 10f + (1f - t) * 16f
+            drawCircle(Color(0xFFFFF176).copy(alpha = 0.35f * t), radius = r, center = Offset(a.x, a.y))
+            drawCircle(Color(0xFFFFFFFF).copy(alpha = 0.9f * t), radius = 4f + (1f - t) * 4f, center = Offset(a.x, a.y))
+            continue
         }
+        // Larger, brighter arrow with a glowing trail so shots read at speed.
+        val tipY = a.y + 16f
+        val tailY = a.y - 34f
+        val glow = Color(0xFFFFD54F).copy(alpha = 0.28f)
+        drawLine(glow, Offset(a.x, tailY - 30f), Offset(a.x, tipY), 16f)
+        drawLine(Color(0xFFFFD54F), Offset(a.x, tailY), Offset(a.x, tipY), 6f)
+        drawLine(Color(0xFFFFFDE7), Offset(a.x - 1.5f, tailY + 6f), Offset(a.x - 1.5f, tipY), 3f)
+        // arrowhead
+        drawLine(Color(0xFFFFF176), Offset(a.x, tipY), Offset(a.x - 12f, tipY - 18f), 5f)
+        drawLine(Color(0xFFFFF176), Offset(a.x, tipY), Offset(a.x + 12f, tipY - 18f), 5f)
+        drawLine(Color(0xFFFFFFFF), Offset(a.x, tipY), Offset(a.x - 5f, tipY - 8f), 2.5f)
+        // fletching
+        drawLine(Color(0xFFE6A700), Offset(a.x, tailY + 6f), Offset(a.x - 8f, tailY - 4f), 4f)
+        drawLine(Color(0xFFE6A700), Offset(a.x, tailY + 6f), Offset(a.x + 8f, tailY - 4f), 4f)
+        // sparkle
+        val tw = (sin(a.y * 0.11f).toFloat() + 1f) * 0.5f
+        drawCircle(Color.White.copy(alpha = 0.6f + 0.4f * tw), radius = 2.5f, center = Offset(a.x, tipY + 2f))
     }
 }
 
@@ -509,51 +727,13 @@ private fun DrawScope.drawCoin(c: CoinItem) {
 }
 
 private fun DrawScope.drawPowerUp(p: PowerUp, state: GameState) {
-    val pulse = (sin(state.scoreAccum * 0.2).toFloat() * 0.08f + 1f)
+    val pulse = (sin(state.scoreAccum * 0.2).toFloat() * 0.06f + 1f)
     val cx = p.x + p.size / 2f
     val cy = p.y + p.size / 2f
-    val r = p.size / 2f * pulse
     val color = Color(powerColor(p.type))
-    drawCircle(color.copy(alpha = 0.25f), radius = r + 8f, center = Offset(cx, cy))
-    drawCircle(color, radius = r, center = Offset(cx, cy))
-    drawCircle(Color.White.copy(alpha = 0.85f), radius = r * 0.55f, center = Offset(cx, cy), style = Stroke(2f))
-    // icon
-    when (p.type) {
-        PowerUpType.SHIELD -> {
-            drawRoundRect(Color.White, topLeft = Offset(cx - r * 0.35f, cy - r * 0.45f), size = Size(r * 0.7f, r * 0.9f), cornerRadius = CornerRadius(4f, 4f), style = Stroke(2f))
-        }
-        PowerUpType.SLOW_MO -> {
-            drawCircle(Color.White, radius = r * 0.35f, center = Offset(cx, cy), style = Stroke(2f))
-            drawLine(Color.White, Offset(cx, cy), Offset(cx, cy - r * 0.25f), 2f)
-            drawLine(Color.White, Offset(cx, cy), Offset(cx + r * 0.2f, cy), 2f)
-        }
-        PowerUpType.DOUBLE_JUMP -> {
-            drawLine(Color.White, Offset(cx - 4f, cy + 4f), Offset(cx - 4f, cy - 8f), 2f)
-            drawLine(Color.White, Offset(cx - 8f, cy - 2f), Offset(cx - 4f, cy - 10f), 2f)
-            drawLine(Color.White, Offset(cx, cy - 2f), Offset(cx - 4f, cy - 10f), 2f)
-            drawLine(Color.White, Offset(cx + 6f, cy + 8f), Offset(cx + 6f, cy - 4f), 2f)
-            drawLine(Color.White, Offset(cx + 2f, cy + 2f), Offset(cx + 6f, cy - 6f), 2f)
-            drawLine(Color.White, Offset(cx + 10f, cy + 2f), Offset(cx + 6f, cy - 6f), 2f)
-        }
-        PowerUpType.MAGNET -> {
-            drawArc(Color.White, 0f, 180f, false, topLeft = Offset(cx - r * 0.35f, cy - r * 0.3f), size = Size(r * 0.7f, r * 0.7f), style = Stroke(3f))
-            drawLine(Color.White, Offset(cx - r * 0.35f, cy - r * 0.05f), Offset(cx - r * 0.35f, cy + r * 0.35f), 3f)
-            drawLine(Color.White, Offset(cx + r * 0.35f, cy - r * 0.05f), Offset(cx + r * 0.35f, cy + r * 0.35f), 3f)
-        }
-        PowerUpType.NITRO -> {
-            // lightning bolt
-            val b = androidx.compose.ui.graphics.Path().apply {
-                moveTo(cx + r*0.1f, cy - r*0.45f)
-                lineTo(cx - r*0.2f, cy + r*0.05f)
-                lineTo(cx + r*0.05f, cy + r*0.05f)
-                lineTo(cx - r*0.1f, cy + r*0.45f)
-                lineTo(cx + r*0.25f, cy - r*0.05f)
-                lineTo(cx - r*0.02f, cy - r*0.05f)
-                close()
-            }
-            drawPath(b, Color.White)
-        }
-    }
+    drawCircle(color.copy(alpha = 0.22f), radius = p.size / 2f * pulse + 9f, center = Offset(cx, cy))
+    // nearest-neighbour pixel sprite (same style as characters)
+    PowerUpArt.draw(drawContext.canvas.nativeCanvas, p.type, cx, cy, p.size * 1.18f * pulse)
 }
 
 // HUD paints and strings are created once; per-frame work is just draw calls.
@@ -565,6 +745,8 @@ private object HudCache {
     var hiStr = "HI 00000"
     var lastCoins = -1
     var coinStr = "0"
+    var lastDiamonds = -1
+    var diamondStr = "0"
 
     fun scoreText(score: Int): String {
         if (score != lastScore) {
@@ -588,6 +770,14 @@ private object HudCache {
             coinStr = coins.toString()
         }
         return coinStr
+    }
+
+    fun diamondText(diamonds: Int): String {
+        if (diamonds != lastDiamonds) {
+            lastDiamonds = diamonds
+            diamondStr = diamonds.toString()
+        }
+        return diamondStr
     }
 }
 
@@ -627,7 +817,16 @@ fun DrawScope.drawHud(state: GameState, insetLeft: Float, insetRight: Float) {
     drawCircle(Color(0xFFE6A700), radius = coinR, center = Offset(left + coinR, centerY), style = Stroke(2f))
     paint.textAlign = android.graphics.Paint.Align.LEFT
     paint.color = ink.toArgb()
-    nc.drawText(HudCache.coinText(state.coinsBank), left + coinR * 2f + 8.dp.toPx(), baseline, paint)
+    val coinsText = HudCache.coinText(state.coinsBank)
+    val coinsX = left + coinR * 2f + 8.dp.toPx()
+    nc.drawText(coinsText, coinsX, baseline, paint)
+    val coinsEnd = coinsX + paint.measureText(coinsText)
+    // rare diamonds right after coins (pixel sprite + count)
+    val diaX = coinsEnd + 16.dp.toPx()
+    PowerUpArt.drawDiamond(nc, diaX + 9.dp.toPx(), centerY, 22.dp.toPx())
+    paint.color = Color(0xFF00838F).toArgb()
+    nc.drawText(HudCache.diamondText(state.diamonds), diaX + 22.dp.toPx(), baseline, paint)
+    paint.color = ink.toArgb()
 
     // ---- active power-ups, small tags under the coin counter
     if (state.activePowers.isNotEmpty()) {

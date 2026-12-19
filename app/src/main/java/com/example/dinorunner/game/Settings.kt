@@ -43,6 +43,9 @@ object PrefKeys {
     val SKILLS = stringPreferencesKey("skills_state")
     val SHOP_BOOKS = stringPreferencesKey("shop_books")
     val LIBRARY = stringPreferencesKey("library_state")
+    // v1.5 spell books / diamonds
+    val DIAMONDS = intPreferencesKey("diamonds")
+    val SELECTED_BOOK = stringPreferencesKey("selected_book")
 }
 
 class GameRepository(private val context: Context) {
@@ -104,7 +107,21 @@ class GameRepository(private val context: Context) {
         decodeSkills(prefs[PrefKeys.SKILLS], state.skills)
         decodeShopBooks(prefs[PrefKeys.SHOP_BOOKS], state.shopBooks)
         decodeLibrary(prefs[PrefKeys.LIBRARY], state.library)
-        if (state.shopBooks.isEmpty()) state.shopBooks = generateShopBooks(System.currentTimeMillis())
+        state.diamonds = prefs[PrefKeys.DIAMONDS] ?: 0
+        state.selectedBookId = prefs[PrefKeys.SELECTED_BOOK]?.takeIf { it.isNotBlank() }
+        // v1.5 migration: old v1.4 books taught the shared Arrow skill; map each owned
+        // book variant to its own spell, fill missing skills and pick a default loadout.
+        SpellLogic.normalize(state)
+        if (state.library.isNotEmpty()) {
+            for (b in state.library) {
+                val def = SpellCatalog.forVariant(b.variant)
+                b.studied = true
+                b.revealed = true
+                val sk = state.skills.firstOrNull { it.id == def.skillId }
+                if (sk != null && !sk.learned) { sk.learned = true; sk.level = 1 }
+            }
+        }
+        if (state.shopBooks.isEmpty()) state.shopBooks = generateShopBooks(System.currentTimeMillis(), state.library.map { it.variant }.toSet())
         migrateMissionsToAchievements(state)
         AchievementLogic.normalizeHistory(state)
 
@@ -112,43 +129,58 @@ class GameRepository(private val context: Context) {
         if (BuildConfig.FULL_UNLOCK) applyFullUnlock(state)
 
         // Ensure migrated bests/saves are persisted under the current schema.
-        if (prefs[PrefKeys.SCHEMA_VERSION] == null || (prefs[PrefKeys.SCHEMA_VERSION] ?: 0) < 5) {
+        if (prefs[PrefKeys.SCHEMA_VERSION] == null || (prefs[PrefKeys.SCHEMA_VERSION] ?: 0) < 6) {
             save(state)
         }
     }
 
     /**
      * Test-build helper (BuildConfig.FULL_UNLOCK only): grants all characters, coins,
-     * invincibility items, the maxed Arrow skill and one mastered book per sprite variant.
-     * Achievements and lifetime stat counters are deliberately left untouched.
+     * 50 diamonds, 99 invincibility items, three owned spell books (Meteor / Thunder / Rune
+     * Laser at L1) and shop offers for the other three. Achievements and lifetime counters
+     * (owned books / spell levels) stay untouched so nothing is pre-earned.
      */
     private fun applyFullUnlock(state: GameState) {
         state.testUnlock = true
         state.coinsBank = maxOf(state.coinsBank, 99_999)
         for (c in CharacterCatalog.all) state.ownedSkins.add(c.id)
         state.invincibilityCount = maxOf(state.invincibilityCount, 99)
-        state.arrowSkill()?.let {
-            it.learned = true
-            it.level = 5
-        }
-        for (v in 0 until BookArt.VARIANTS) {
-            val id = "fulltest_book_$v"
-            if (state.library.none { it.id == id }) {
-                state.library.add(
-                    OwnedBook(
-                        id = id,
-                        name = generateBookName(9000L, v),
-                        skillId = "arrow_from_god",
-                        runsStudied = Balance.BOOK_STUDY_COINS,
-                        requiredRuns = Balance.BOOK_STUDY_COINS,
-                        studied = true,
-                        revealed = true,
-                        variant = v
-                    )
+        state.diamonds = maxOf(state.diamonds, 50)
+        state.library.clear()
+        // Starter unlocked books: Red Tome, Purple Spellbook, Rune Book (single copies).
+        for (v in 0 until 3) {
+            val def = SpellCatalog.forVariant(v)
+            state.library.add(
+                OwnedBook(
+                    id = "fulltest_book_$v",
+                    name = generateBookName(9000L, v),
+                    skillId = def.skillId,
+                    runsStudied = Balance.BOOK_STUDY_COINS,
+                    requiredRuns = Balance.BOOK_STUDY_COINS,
+                    studied = true,
+                    revealed = true,
+                    variant = v
                 )
-            }
+            )
         }
-        state.shopBooks = generateShopBooks(9001L)
+        state.selectedBookId = state.library.firstOrNull()?.id
+        // Every spell exists; the three starter spells are learned at L1, the rest unlock on purchase.
+        for (def in SpellCatalog.all()) {
+            val sk = state.skills.firstOrNull { it.id == def.skillId }
+                ?: SkillState(def.skillId).also { state.skills.add(it) }
+            sk.learned = def.variant in 0..2
+            sk.level = 1
+        }
+        // Shop offers the remaining variants so buying + upgrading can be tested.
+        state.shopBooks = SpellCatalog.all().filter { it.variant in 3..5 }.map { def ->
+            BookOffer(
+                id = "fulltest_book_${def.variant}",
+                name = generateBookName(9000L, def.variant),
+                price = Balance.BOOK_PRICE,
+                skillId = def.skillId,
+                variant = def.variant
+            )
+        }.toMutableList()
     }
 
     /** Call from the main thread: values are captured first, then written by DataStore off-thread. */
@@ -169,7 +201,7 @@ class GameRepository(private val context: Context) {
         val shopBooks = encodeShopBooks(state.shopBooks)
         val library = encodeLibrary(state.library)
         context.gameDataStore.edit { p ->
-            p[PrefKeys.SCHEMA_VERSION] = 5
+            p[PrefKeys.SCHEMA_VERSION] = 6
             p[PrefKeys.HIGH_SCORE] = maxOf(high, bestNormal)
             p[PrefKeys.BEST_CHILL] = bestChill
             p[PrefKeys.BEST_NORMAL] = bestNormal
@@ -198,6 +230,8 @@ class GameRepository(private val context: Context) {
             p[PrefKeys.SKILLS] = skills
             p[PrefKeys.SHOP_BOOKS] = shopBooks
             p[PrefKeys.LIBRARY] = library
+            p[PrefKeys.DIAMONDS] = state.diamonds
+            p[PrefKeys.SELECTED_BOOK] = state.selectedBookId ?: ""
         }
     }
 

@@ -1,10 +1,9 @@
 package com.example.dinorunner.game
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,7 +20,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
@@ -38,7 +36,10 @@ fun ShopPanel(
     val tab = remember { mutableStateOf(0) } // 0 characters, 1 items, 2 books
     PanelScaffold("SHOP", onClose) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PixelText("COINS: ${state.coinsBank}", 11.sp, modifier = Modifier.weight(1f))
+            PixelText("COINS: ${state.coinsBank}", 10.sp, modifier = Modifier.weight(1f))
+            DiamondSprite(18.dp)
+            Spacer(Modifier.width(4.dp))
+            PixelText("${state.diamonds}", 10.sp)
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -56,7 +57,7 @@ fun ShopPanel(
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.ItemsTab(state: GameState, onBuyInvincibility: () -> Unit) {
+private fun ColumnScope.ItemsTab(state: GameState, onBuyInvincibility: () -> Unit) {
     val affordable = state.coinsBank >= Balance.INVINCIBILITY_PRICE
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
@@ -84,137 +85,58 @@ private fun androidx.compose.foundation.layout.ColumnScope.ItemsTab(state: GameS
                 minWidth = 96.dp
             )
         }
-        PixelText("NITRO IS FOUND IN RUNS", 7.sp, DinoUi.Dim)
+        PixelText("PICKUPS IN RUNS: SHIELD, SLOW, 2X JUMP, MAGNET, NITRO AND RARE DIAMONDS.", 7.sp, DinoUi.Dim)
+        Spacer(Modifier.height(4.dp))
+        PixelText("DIAMONDS UPGRADE YOUR SPELL BOOKS IN THE LOADOUT.", 7.sp, DinoUi.Dim)
     }
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.ColumnScope.BooksTab(state: GameState, onBuyBook: (BookOffer) -> Unit) {
+private fun ColumnScope.BooksTab(state: GameState, onBuyBook: (BookOffer) -> Unit) {
     LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = true), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            PixelText("MYSTIC BOOKS (REFRESH EACH RUN)", 7.sp, DinoUi.Dim)
+            PixelText("SPELL BOOKS (NEW OFFERS EACH RUN) - ONE SPELL PER TOME", 7.sp, DinoUi.Dim)
             Spacer(Modifier.height(6.dp))
         }
         val books = state.shopBooks.toList()
+        if (books.isEmpty()) {
+            item { PixelText("NEW BOOKS ARRIVE AFTER YOUR NEXT RUN.", 7.sp, DinoUi.Dim) }
+        }
         items(books.size, key = { "shop_${books[it].id}" }) { i ->
             val b = books[i]
+            val def = SpellCatalog.forVariant(b.variant)
             val affordable = state.coinsBank >= b.price
-            Row(
-                modifier = Modifier.fillMaxWidth().pixelFrame(DinoUi.Paper, DinoUi.Ink, 2.dp).padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically
+            val accent = androidx.compose.ui.graphics.Color(def.color)
+            Column(
+                modifier = Modifier.fillMaxWidth().pixelFrame(DinoUi.Paper, DinoUi.Ink, 2.dp).padding(10.dp)
             ) {
-                BookSprite(variant = b.variant, open = false, glow = false, size = 46.dp)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    PixelText(b.name.uppercase(), 9.sp, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(4.dp))
-                    PixelText("${BookArt.label(b.variant)}  ${b.price}C", 7.sp, DinoUi.Dim)
-                    Spacer(Modifier.height(2.dp))
-                    PixelText("MYSTERY SKILL", 7.sp, DinoUi.Dim)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BookSprite(variant = b.variant, open = false, glow = false, size = 52.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        PixelText(def.name, 9.sp, accent.copy(alpha = 0.95f))
+                        Spacer(Modifier.height(2.dp))
+                        PixelText("${b.name.uppercase()}  -  ${def.tomeLabel}", 6.sp, DinoUi.Dim)
+                        Spacer(Modifier.height(4.dp))
+                        PixelText(def.description, 6.sp, DinoUi.Ink.copy(alpha = 0.8f))
+                        Spacer(Modifier.height(4.dp))
+                        PixelText("L1: ${SpellCatalog.effectSummary(b.variant, 1)}", 6.sp, DinoUi.Dim)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    PixelButton(
+                        text = if (affordable) "BUY ${b.price}" else "NEED ${b.price}",
+                        onClick = { onBuyBook(b) },
+                        filled = affordable,
+                        enabled = affordable,
+                        size = 8.sp,
+                        minWidth = 88.dp
+                    )
                 }
-                Spacer(Modifier.width(8.dp))
-                PixelButton(
-                    text = if (affordable) "BUY ${b.price}" else "LOCKED ${b.price}",
-                    onClick = { onBuyBook(b) },
-                    filled = affordable,
-                    enabled = affordable,
-                    size = 8.sp,
-                    minWidth = 96.dp
-                )
             }
         }
         item {
-            Spacer(Modifier.height(8.dp))
-            PixelText("LIBRARY", 9.sp)
             Spacer(Modifier.height(6.dp))
-        }
-        val lib = state.library.toList()
-        if (lib.isEmpty()) {
-            item { PixelText("NO BOOKS YET.", 7.sp, DinoUi.Dim) }
-        } else {
-            items(lib.size, key = { "lib_${lib[it].id}" }) { i ->
-                val b = lib[i]
-                val status = when {
-                    b.revealed && b.studied -> "MASTERED"
-                    b.studied -> "READY"
-                    else -> "STUDY ${b.runsStudied}/${b.requiredRuns} COINS"
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().pixelFrame(DinoUi.Soft, DinoUi.Ink, 2.dp).padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    BookSprite(
-                        variant = b.variant,
-                        open = b.revealed,
-                        glow = b.studied || b.revealed,
-                        size = 46.dp
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        PixelText(b.name.uppercase(), 8.sp, modifier = Modifier.fillMaxWidth())
-                        Spacer(Modifier.height(4.dp))
-                        PixelText(status, 7.sp, DinoUi.Dim)
-                        if (!b.studied) {
-                            Spacer(Modifier.height(4.dp))
-                            PixelProgress((b.runsStudied.toFloat() / b.requiredRuns.coerceAtLeast(1)).coerceIn(0f, 1f))
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    PixelText(if (b.revealed) BookArt.label(b.variant) else "CLOSED", 6.sp, DinoUi.Dim)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun AchievementsPanel(
-    state: GameState,
-    onClaim: (String) -> Unit,
-    onOpenCollection: () -> Unit = {},
-    onClose: () -> Unit
-) {
-    state.uiTick
-    PanelScaffold("ACHIEVEMENTS", onClose) {
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    PixelText("BADGES ${AchievementLogic.earnedBadgeCount(state)}/${AchievementLogic.totalBadges()}", 8.sp, DinoUi.Dim)
-                    Spacer(Modifier.weight(1f))
-                    PixelButton("COLLECTION", onOpenCollection, size = 8.sp)
-                }
-            }
-            items(ACHIEVEMENTS, key = { it.id }) { def ->
-                val p = state.achievementProgress(def.id) ?: AchievementProgress(def.id)
-                val maxed = p.isMaxed(def)
-                val target = p.currentTarget(def)
-                val fraction = if (maxed) 1f else (p.progress.toFloat() / target.toFloat()).coerceIn(0f, 1f)
-                val canClaim = p.canClaim(def)
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .pixelFrame(DinoUi.Paper, DinoUi.Ink, 2.dp)
-                        .padding(12.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            PixelText(def.title.uppercase(), 10.sp)
-                            Spacer(Modifier.height(4.dp))
-                            PixelText(def.description.uppercase(), 7.sp, DinoUi.Dim)
-                        }
-                        when {
-                            canClaim -> PixelButton("CLAIM +${p.rewardForLevel(p.level)}", { onClaim(def.id) }, filled = true, size = 8.sp)
-                            maxed -> PixelText("MAX", 9.sp)
-                            else -> PixelText("LV${p.level + 1}/5", 9.sp, DinoUi.Dim)
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    PixelProgress(fraction)
-                    Spacer(Modifier.height(6.dp))
-                    val shown = minOf(p.progress, target)
-                    PixelText(if (maxed) "DONE" else "$shown/$target", 7.sp, DinoUi.Dim)
-                }
-            }
+            PixelText("OWNED BOOKS ARE EQUIPPED AND UPGRADED WITH DIAMONDS IN SPELL LOADOUT ON THE HOME SCREEN.", 6.sp, DinoUi.Dim)
         }
     }
 }

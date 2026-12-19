@@ -128,10 +128,11 @@ class GameEngine(
 
     fun update(state: GameState, dtSec: Float) {
         // dtSec is clamped variable timestep (display refresh rate)
-        if (state.revealMs > 0f) state.revealMs = max(0f, state.revealMs - dtSec * 1000f)
         if (state.phase != GamePhase.RUNNING) {
-            // still update particles/shake fade for polish on game over
+            // still update particles/fx/shake fade for polish on game over / panels
             updateParticles(state, dtSec)
+            updateSpellFx(state, dtSec)
+            if (state.castSlowMoMs > 0f) state.castSlowMoMs = max(0f, state.castSlowMoMs - dtSec * 1000f)
             if (state.shakeMs > 0f) state.shakeMs -= dtSec * 1000f
             if (state.flashMs > 0f) state.flashMs -= dtSec * 1000f
             if (state.milestoneBlinkMs > 0f) state.milestoneBlinkMs -= dtSec * 1000f
@@ -139,6 +140,11 @@ class GameEngine(
             updateDayNight(state, dtSec)
             return
         }
+
+        val ms = dtSec * 1000f
+        if (state.spellCooldownMs > 0f) state.spellCooldownMs = max(0f, state.spellCooldownMs - ms)
+        // Tick cast slow-mo first so the slowdown starts on the frame the book is opened.
+        if (state.castSlowMoMs > 0f) state.castSlowMoMs = max(0f, state.castSlowMoMs - ms)
 
         val speed = state.speed * state.speedMultiplier()
         updateDino(state, dtSec)
@@ -149,6 +155,8 @@ class GameEngine(
         updateArrows(state, dtSec)
         updateCoins(state, dtSec, speed)
         updatePowerUps(state, dtSec, speed)
+        updateDiamonds(state, dtSec, speed)
+        updateSpellFx(state, dtSec)
         updateParticles(state, dtSec)
         updateActivePowers(state, dtSec)
         updateTimedEffects(state, dtSec)
@@ -156,15 +164,30 @@ class GameEngine(
         updateDayNight(state, dtSec)
         checkCollisions(state)
 
-        if (state.shakeMs > 0f) state.shakeMs -= dtSec * 1000f
-        if (state.flashMs > 0f) state.flashMs -= dtSec * 1000f
-        if (state.milestoneBlinkMs > 0f) state.milestoneBlinkMs -= dtSec * 1000f
-        if (state.toastMs > 0f) state.toastMs -= dtSec * 1000f
+        if (state.shakeMs > 0f) state.shakeMs -= ms
+        if (state.flashMs > 0f) state.flashMs -= ms
+        if (state.milestoneBlinkMs > 0f) state.milestoneBlinkMs -= ms
+        if (state.toastMs > 0f) state.toastMs -= ms
     }
 
     private fun updateDino(state: GameState, dt: Float) {
         val d = state.dino
         val groundTop = state.groundTop()
+
+        // Gravity Float spell: hover above the course; collisions are skipped while floating.
+        if (state.floatMs > 0f) {
+            val hoverY = groundTop - DINO_H - Balance.FLOAT_HOVER_PX
+            d.vy = 0f
+            d.jumpHeld = false
+            d.jumpHoldMs = 0f
+            d.ducking = false
+            d.height = DINO_H
+            d.width = DINO_W
+            d.onGround = false
+            if (d.y > hoverY) d.y = max(hoverY, d.y - 560f * dt) else d.y = hoverY
+            advanceRunLeg(state, d, dt)
+            return
+        }
 
         // variable jump height: while holding jump and moving up, soften gravity
         if (d.jumpHeld && !d.onGround && d.vy < 0 && d.jumpHoldMs < JUMP_HOLD_MAX_MS) {
@@ -209,16 +232,18 @@ class GameEngine(
         }
 
         // run/duck animation, cadence synced to character fps and world speed
-        if (d.onGround && !d.dead) {
-            val spec = state.currentCharacter()
-            val speedScale = (state.speed / 520f).coerceIn(0.75f, 2.0f)
-            val fps = (spec.runFps * speedScale).coerceAtLeast(4f)
-            val frameMs = 1000f / fps
-            d.legTimer += dt * 1000f
-            if (d.legTimer >= frameMs) {
-                d.legTimer = 0f
-                d.legFrame = (d.legFrame + 1) % max(1, spec.runFrames)
-            }
+        if (d.onGround && !d.dead) advanceRunLeg(state, d, dt)
+    }
+
+    private fun advanceRunLeg(state: GameState, d: Dino, dt: Float) {
+        val spec = state.currentCharacter()
+        val speedScale = (state.speed / 520f).coerceIn(0.75f, 2.0f)
+        val fps = (spec.runFps * speedScale).coerceAtLeast(4f)
+        val frameMs = 1000f / fps
+        d.legTimer += dt * 1000f
+        if (d.legTimer >= frameMs) {
+            d.legTimer = 0f
+            d.legFrame = (d.legFrame + 1) % max(1, spec.runFrames)
         }
     }
 
@@ -244,6 +269,7 @@ class GameEngine(
         state.spawnCooldown -= dt * 1000f
         state.coinCooldown -= dt * 1000f
         state.powerCooldown -= dt * 1000f
+        state.diamondCooldown -= dt * 1000f
 
         if (state.spawnCooldown <= 0f) {
             spawnObstacle(state)
@@ -263,6 +289,19 @@ class GameEngine(
             val t = state.tuning()
             state.powerCooldown = t.powerCooldownMs + Random.nextFloat() * 4000f
         }
+
+        if (state.diamondCooldown <= 0f) {
+            spawnDiamond(state)
+            state.diamondCooldown = Balance.DIAMOND_SPAWN_MIN_MS +
+                Random.nextFloat() * (Balance.DIAMOND_SPAWN_MAX_MS - Balance.DIAMOND_SPAWN_MIN_MS)
+        }
+    }
+
+    private fun spawnDiamond(state: GameState) {
+        val ground = state.groundTop()
+        val x = state.world.width + 70f
+        val y = ground - 96f - Random.nextFloat() * 96f
+        state.diamondsOnField.add(DiamondItem(x, y))
     }
 
     private fun spawnObstacle(state: GameState) {
@@ -364,7 +403,8 @@ class GameEngine(
     }
 
     private fun updateCoins(state: GameState, dt: Float, speed: Float) {
-        val magnet = state.hasPower(PowerUpType.MAGNET)
+        val magnet = state.hasPower(PowerUpType.MAGNET) || state.floatMs > 0f
+        val magnetRadius = if (state.floatMs > 0f) Balance.FLOAT_MAGNET_RADIUS else 260f
         val d = state.dino
         val cx = d.x + d.width / 2f
         val cy = d.y + d.height / 2f
@@ -377,9 +417,9 @@ class GameEngine(
                 val dx = cx - c.x
                 val dy = cy - c.y
                 val dist = max(1f, kotlin.math.sqrt(dx * dx + dy * dy))
-                if (dist < 260f) {
-                    c.x += dx / dist * 520f * dt
-                    c.y += dy / dist * 520f * dt
+                if (dist < magnetRadius) {
+                    c.x += dx / dist * 560f * dt
+                    c.y += dy / dist * 560f * dt
                 }
             }
             if (c.x < -60f) it.remove()
@@ -395,10 +435,26 @@ class GameEngine(
         }
     }
 
+    private fun updateDiamonds(state: GameState, dt: Float, speed: Float) {
+        val it = state.diamondsOnField.iterator()
+        while (it.hasNext()) {
+            val d = it.next()
+            d.x -= speed * dt
+            d.bob += dt * 3.2f
+            if (d.x < -60f) it.remove()
+        }
+    }
+
     private fun updateEnemies(state: GameState, dt: Float, speed: Float) {
         // spawn
         state.enemySpawnCooldown -= dt * 1000f
-        if (state.enemySpawnCooldown <= 0f && state.score >= Balance.RAPTOR_SCORE) {
+        if (state.enemyBlockMs > 0f) {
+            // Rune Laser: no enemy may spawn while the block field is active.
+            state.enemyBlockMs = max(0f, state.enemyBlockMs - dt * 1000f)
+            state.enemySpawnCooldown = max(state.enemySpawnCooldown, 400f)
+            state.enemyWarnMs = 0f
+            state.enemyWarnType = null
+        } else if (state.enemySpawnCooldown <= 0f && state.score >= Balance.RAPTOR_SCORE) {
             spawnEnemy(state)
             val base = when (state.settings.difficulty) {
                 Balance.Difficulty.CHILL -> 4200f
@@ -473,8 +529,6 @@ class GameEngine(
     }
 
     private fun updateArrows(state: GameState, dt: Float) {
-        if (state.arrowFlashMs > 0f) state.arrowFlashMs = max(0f, state.arrowFlashMs - dt * 1000f)
-        if (state.arrowCooldownMs > 0f) state.arrowCooldownMs = max(0f, state.arrowCooldownMs - dt * 1000f)
         val it = state.arrows.iterator()
         while (it.hasNext()) {
             val a = it.next()
@@ -485,38 +539,31 @@ class GameEngine(
             }
             a.y += a.vy * dt
             // hit enemies
+            var stopped = false
             val eIt = state.enemies.iterator()
-            var pierced = false
             while (eIt.hasNext()) {
                 val e = eIt.next()
                 if (!e.alive) continue
                 if (a.x >= e.x && a.x <= e.x + e.w && a.y >= e.y && a.y <= e.y + e.h) {
                     e.alive = false
                     eIt.remove()
-                    state.totalEnemiesKilled++
-                    grantCoins(state, Balance.ENEMY_KILL_COIN)
-                    updateAchievement(state, "monster_hunter", state.totalEnemiesKilled)
-                    spawnHitBurst(state, e.x + e.w / 2f, e.y + e.h / 2f)
-                    if (state.arrowPierces()) {
-                        pierced = true
-                        continue
-                    } else {
-                        a.hit = true; a.hitMs = 120f
-                        break
-                    }
+                    rewardEnemyKill(state, e)
+                    if (a.pierce) continue
+                    a.hit = true
+                    a.hitMs = 150f
+                    stopped = true
+                    break
                 }
             }
-            if (a.hit) continue
-            // pierce can also destroy obstacles at level 5
-            if (state.arrowPierces()) {
+            if (stopped || a.hit) continue
+            // max-level arrows pierce straight through obstacles too
+            if (a.pierce) {
                 val oIt = state.obstacles.iterator()
                 while (oIt.hasNext()) {
                     val o = oIt.next()
                     if (a.x >= o.x && a.x <= o.x + o.width && a.y >= o.y && a.y <= o.y + o.height) {
                         oIt.remove()
                         spawnHitBurst(state, o.x + o.width / 2f, o.y + o.height / 2f)
-                        a.hit = true; a.hitMs = 100f
-                        break
                     }
                 }
             }
@@ -524,28 +571,297 @@ class GameEngine(
         }
     }
 
-    fun useArrowSkill(state: GameState) {
+    /** Rewards an enemy kill from any source (arrow, spell, ram, invincibility). */
+    private fun rewardEnemyKill(state: GameState, e: Enemy) {
+        state.totalEnemiesKilled++
+        grantCoins(state, Balance.ENEMY_KILL_COIN)
+        updateAchievement(state, "monster_hunter", state.totalEnemiesKilled)
+        spawnHitBurst(state, e.x + e.w / 2f, e.y + e.h / 2f)
+    }
+
+    /** Casts the equipped spell book if it is learned and off cooldown. */
+    fun castSelectedSpell(state: GameState) {
         if (state.phase != GamePhase.RUNNING) return
-        val skill = state.arrowSkill() ?: return
-        if (!skill.learned) return
-        if (state.arrowCooldownMs > 0f) return
-        val targets = mutableListOf<Float>()
-        for (e in state.enemies) if (e.alive && e.x < state.world.width && e.x + e.w > 0f) targets.add(e.x + e.w / 2f)
-        // also target birds? "including birds if they hit" - use obstacle birds
-        for (o in state.obstacles) if (o.type.name.startsWith("BIRD") && o.x < state.world.width && o.x + o.width > 0f) targets.add(o.x + o.width / 2f)
-        if (targets.isEmpty()) return
-        val count = state.arrowVolleyCount()
-        state.arrowCooldownMs = state.arrowCooldownMax()
-        state.arrowFlashMs = Balance.ARROW_FLASH_MS
-        state.totalArrowsFired += count
-        updateAchievement(state, "archer", state.totalArrowsFired)
-        // spawn arrows across targets (spread)
-        for (i in 0 until count) {
-            val tx = targets[i % targets.size] + (Random.nextFloat() - 0.5f) * 60f
-            state.arrows.add(ArrowShot(x = tx, y = -40f - i * 30f, vy = 1500f + Random.nextFloat() * 200f))
+        val book = state.selectedBook() ?: return
+        if (state.spellCooldownMs > 0f) return
+        val def = SpellCatalog.forVariant(book.variant)
+        val lvl = state.bookLevel(book)
+
+        // Every cast opens the book in a brief slow-motion beat with a banner overlay.
+        state.spellCooldownMs = SpellCatalog.cooldownMs(book.variant, lvl)
+        state.castSlowMoMs = Balance.CAST_SLOWMO_MS
+        state.castMs = Balance.CAST_BANNER_MS
+        state.castVariant = book.variant
+        state.castName = def.name
+        state.spellFlashMs = Balance.CAST_FLASH_MS
+        state.spellFlashColor = def.color
+        when (book.variant) {
+            0 -> castMeteorStorm(state, lvl)
+            1 -> castChainThunder(state, lvl)
+            2 -> castRuneLaser(state, lvl)
+            3 -> castGravityFloat(state, lvl)
+            4 -> castArrowStorm(state, lvl)
+            else -> castTidalNova(state, lvl)
         }
         audio.powerUp(state.settings.soundEnabled)
         haptic(state)
+    }
+
+    /** Obstacles + enemies currently on screen ahead of the player, sorted left to right. */
+    private fun frontTargets(state: GameState): List<Float> {
+        val out = mutableListOf<Float>()
+        val left = state.dino.x + state.dino.width * 0.5f
+        val right = (if (state.world.width > 0f) state.world.width else 1200f) + 60f
+        for (e in state.enemies) if (e.alive && e.x + e.w >= left && e.x <= right) out.add(e.x + e.w / 2f)
+        for (o in state.obstacles) if (o.x + o.width >= left && o.x <= right) out.add(o.x + o.width / 2f)
+        out.sort()
+        return out
+    }
+
+    private fun fallbackX(state: GameState, index: Int, count: Int): Float {
+        val w = if (state.world.width > 0f) state.world.width else 1200f
+        val start = (state.dino.x + state.dino.width + 120f).coerceAtMost(w - 40f)
+        val usable = (w - 48f - start).coerceAtLeast(60f)
+        return start + usable * (index + 1f) / (count + 1f)
+    }
+
+    private fun targetYFor(state: GameState, x: Float): Float {
+        state.enemies.firstOrNull { abs((it.x + it.w / 2f) - x) < 28f }?.let { return it.y + it.h / 2f }
+        state.obstacles.firstOrNull { abs((it.x + it.width / 2f) - x) < 30f }?.let { return it.y + it.height / 2f }
+        return state.groundTop() - 64f
+    }
+
+    // ---- Red Tome: METEOR STORM
+    private fun castMeteorStorm(state: GameState, lvl: Int) {
+        val count = SpellCatalog.meteorCount(lvl)
+        val targets = frontTargets(state)
+        val ground = state.groundTop()
+        for (i in 0 until count) {
+            val x = if (i < targets.size) targets[i] else fallbackX(state, i, count)
+            state.meteors.add(
+                MeteorFx(
+                    x = x, groundY = ground,
+                    delayMs = 70f * i, fallMs = Balance.METEOR_FALL_MS
+                )
+            )
+        }
+    }
+
+    private fun meteorImpact(state: GameState, x: Float) {
+        val radius = Balance.METEOR_RADIUS
+        val oIt = state.obstacles.iterator()
+        while (oIt.hasNext()) {
+            val o = oIt.next()
+            val ox = o.x + o.width / 2f
+            if (abs(ox - x) <= radius + o.width * 0.35f) {
+                oIt.remove()
+                spawnHitBurst(state, ox, o.y + o.height / 2f)
+            }
+        }
+        val eIt = state.enemies.iterator()
+        while (eIt.hasNext()) {
+            val e = eIt.next()
+            val ex = e.x + e.w / 2f
+            if (abs(ex - x) <= radius + e.w * 0.35f) {
+                eIt.remove()
+                rewardEnemyKill(state, e)
+            }
+        }
+        spawnHitBurst(state, x, state.groundTop() - 22f)
+        state.shakeMs = max(state.shakeMs, 150f)
+        state.shakeMag = max(state.shakeMag, 5f)
+    }
+
+    // ---- Purple Spellbook: CHAIN THUNDER
+    private fun castChainThunder(state: GameState, lvl: Int) {
+        val count = SpellCatalog.thunderCount(lvl)
+        val targets = frontTargets(state)
+        for (i in 0 until count) {
+            val x = if (i < targets.size) targets[i] else fallbackX(state, i, count)
+            state.lightnings.add(
+                LightningFx(
+                    x = x, targetY = targetYFor(state, x),
+                    delayMs = 60f * i, strikeMs = Balance.THUNDER_STRIKE_MS,
+                    seed = (i + 1) * 37 + Random.nextInt(23)
+                )
+            )
+        }
+    }
+
+    private fun thunderImpact(state: GameState, x: Float) {
+        val radius = Balance.THUNDER_RADIUS
+        val oIt = state.obstacles.iterator()
+        while (oIt.hasNext()) {
+            val o = oIt.next()
+            val ox = o.x + o.width / 2f
+            if (abs(ox - x) <= radius + o.width * 0.25f) {
+                oIt.remove()
+                spawnHitBurst(state, ox, o.y + o.height / 2f)
+            }
+        }
+        val eIt = state.enemies.iterator()
+        while (eIt.hasNext()) {
+            val e = eIt.next()
+            val ex = e.x + e.w / 2f
+            if (abs(ex - x) <= radius + e.w * 0.25f) {
+                eIt.remove()
+                rewardEnemyKill(state, e)
+            }
+        }
+        state.shakeMs = max(state.shakeMs, 110f)
+        state.shakeMag = max(state.shakeMag, 4f)
+    }
+
+    // ---- Rune Book: RUNE LASER
+    private fun castRuneLaser(state: GameState, lvl: Int) {
+        val d = state.dino
+        val frontX = d.x + d.width * 0.55f
+        val oIt = state.obstacles.iterator()
+        while (oIt.hasNext()) {
+            val o = oIt.next()
+            if (o.x + o.width >= frontX) {
+                oIt.remove()
+                spawnHitBurst(state, o.x + o.width / 2f, o.y + o.height / 2f)
+            }
+        }
+        val eIt = state.enemies.iterator()
+        while (eIt.hasNext()) {
+            val e = eIt.next()
+            if (e.x + e.w >= frontX) {
+                eIt.remove()
+                rewardEnemyKill(state, e)
+            }
+        }
+        state.laserMs = Balance.LASER_BEAM_MS
+        state.enemyBlockMs = SpellCatalog.laserBlockMs(lvl)
+        state.enemyWarnMs = 0f
+        state.enemyWarnType = null
+        // Push the next spawn past the no-enemy window.
+        state.enemySpawnCooldown = max(state.enemySpawnCooldown, state.enemyBlockMs + 450f)
+        state.shakeMs = max(state.shakeMs, 150f)
+        state.shakeMag = max(state.shakeMag, 5f)
+    }
+
+    // ---- Starfield Atlas: GRAVITY FLOAT
+    private fun castGravityFloat(state: GameState, lvl: Int) {
+        state.floatMs = SpellCatalog.floatDurationMs(lvl)
+        state.dino.ducking = false
+        spawnSparkle(state, state.dino.x + state.dino.width / 2f, state.dino.y + state.dino.height / 2f, 0xFF7FE7FF)
+    }
+
+    // ---- Emerald Grimoire: ARROW STORM (legacy Arrow From God)
+    private fun castArrowStorm(state: GameState, lvl: Int) {
+        val count = SpellCatalog.arrowVolley(lvl)
+        val targets = mutableListOf<Float>()
+        val left = state.dino.x + state.dino.width * 0.5f
+        val right = (if (state.world.width > 0f) state.world.width else 1200f) + 60f
+        for (e in state.enemies) if (e.alive && e.x + e.w >= left && e.x <= right) targets.add(e.x + e.w / 2f)
+        for (o in state.obstacles) if (o.type.name.startsWith("BIRD") && o.x + o.width >= left && o.x <= right) targets.add(o.x + o.width / 2f)
+        targets.sort()
+        state.totalArrowsFired += count
+        updateAchievement(state, "archer", state.totalArrowsFired)
+        val pierce = lvl >= 5
+        for (i in 0 until count) {
+            // Always fires a visible volley, even with an empty screen: misses land ahead.
+            val tx = if (targets.isNotEmpty()) {
+                targets[i % targets.size] + (Random.nextFloat() - 0.5f) * 48f
+            } else {
+                fallbackX(state, i, count) + (Random.nextFloat() - 0.5f) * 36f
+            }
+            state.arrows.add(
+                ArrowShot(
+                    x = tx, y = -40f - i * 28f,
+                    vy = 1500f + Random.nextFloat() * 200f,
+                    pierce = pierce
+                )
+            )
+        }
+    }
+
+    // ---- Azure Codex: TIDAL NOVA
+    private fun castTidalNova(state: GameState, lvl: Int) {
+        val d = state.dino
+        val cx = d.x + d.width / 2f
+        val cy = d.y + d.height / 2f
+        val radius = SpellCatalog.novaRadius(lvl)
+        state.shockwaves.add(ShockwaveFx(cx, cy, Balance.NOVA_SHOCK_MS, Balance.NOVA_SHOCK_MS, radius))
+        val oIt = state.obstacles.iterator()
+        while (oIt.hasNext()) {
+            val o = oIt.next()
+            val ox = o.x + o.width / 2f
+            val oy = o.y + o.height / 2f
+            val dx = ox - cx
+            val dy = oy - cy
+            if (dx * dx + dy * dy <= (radius + o.width * 0.3f) * (radius + o.width * 0.3f)) {
+                oIt.remove()
+                spawnHitBurst(state, ox, oy)
+            }
+        }
+        val eIt = state.enemies.iterator()
+        while (eIt.hasNext()) {
+            val e = eIt.next()
+            val dx = (e.x + e.w / 2f) - cx
+            val dy = (e.y + e.h / 2f) - cy
+            val reach = radius + e.w * 0.3f
+            if (dx * dx + dy * dy <= reach * reach) {
+                eIt.remove()
+                rewardEnemyKill(state, e)
+            }
+        }
+        if (!state.hasPower(PowerUpType.SHIELD)) state.activePowers.add(ActivePower(PowerUpType.SHIELD, -1f))
+        state.shakeMs = max(state.shakeMs, 170f)
+        state.shakeMag = max(state.shakeMag, 6f)
+    }
+
+    /** Advances spell visuals, cast banner/timers and delayed impacts (meteor/thunder). */
+    private fun updateSpellFx(state: GameState, dt: Float) {
+        val ms = dt * 1000f
+        if (state.castMs > 0f) state.castMs = max(0f, state.castMs - ms)
+        if (state.spellFlashMs > 0f) state.spellFlashMs = max(0f, state.spellFlashMs - ms)
+        if (state.laserMs > 0f) state.laserMs = max(0f, state.laserMs - ms)
+        if (state.floatMs > 0f) state.floatMs = max(0f, state.floatMs - ms)
+        val active = state.phase == GamePhase.RUNNING
+
+        val mit = state.meteors.iterator()
+        while (mit.hasNext()) {
+            val m = mit.next()
+            if (m.delayMs > 0f) { m.delayMs -= ms; continue }
+            if (!m.impacted) {
+                m.fallMs -= ms
+                if (m.fallMs <= 0f) {
+                    m.impacted = true
+                    m.lifeMs = 300f
+                    if (active) meteorImpact(state, m.x)
+                }
+            } else {
+                m.lifeMs -= ms
+                if (m.lifeMs <= 0f) mit.remove()
+            }
+        }
+
+        val lit = state.lightnings.iterator()
+        while (lit.hasNext()) {
+            val l = lit.next()
+            if (l.delayMs > 0f) { l.delayMs -= ms; continue }
+            if (!l.impacted) {
+                l.strikeMs -= ms
+                if (l.strikeMs <= 0f) {
+                    l.impacted = true
+                    l.fadeMs = 200f
+                    if (active) thunderImpact(state, l.x)
+                }
+            } else {
+                l.fadeMs -= ms
+                if (l.fadeMs <= 0f) lit.remove()
+            }
+        }
+
+        val sit = state.shockwaves.iterator()
+        while (sit.hasNext()) {
+            val s = sit.next()
+            s.lifeMs -= ms
+            if (s.lifeMs <= 0f) sit.remove()
+        }
     }
 
     private fun updateActivePowers(state: GameState, dt: Float) {
@@ -643,9 +959,22 @@ class GameEngine(
                 val gain = 1 // coin value
                 val scaled = max(1, kotlin.math.round(gain * state.coinMultiplier()).toInt())
                 grantCoins(state, scaled)
-                addBookStudyProgress(state, scaled)
                 spawnSparkle(state, c.x, c.y, 0xFFFFD54F)
                 audio.coin(state.settings.soundEnabled)
+            }
+        }
+
+        // rare diamonds (spell upgrade currency), collected the same way as coins
+        val dit = state.diamondsOnField.iterator()
+        while (dit.hasNext()) {
+            val dm = dit.next()
+            if (overlaps(dRect, dm.hitbox())) {
+                dit.remove()
+                state.diamonds++
+                state.uiTick++
+                spawnSparkle(state, dm.x, dm.y, 0xFF80DEEA)
+                audio.coin(state.settings.soundEnabled)
+                haptic(state)
             }
         }
 
@@ -662,38 +991,41 @@ class GameEngine(
             }
         }
 
-        // obstacles
-        val oit = state.obstacles.iterator()
-        while (oit.hasNext()) {
-            val o = oit.next()
-            if (overlaps(dRect, o.hitbox())) {
-                if (state.invincibilityMs > 0f || state.nitroMs > 0f) {
-                    // ram kill / nitro destroys obstacles
-                    oit.remove()
-                    state.flashMs = 120f
-                    state.shakeMs = 120f
-                    state.shakeMag = 4f
-                    spawnHitBurst(state, o.x + o.width / 2f, o.y + o.height / 2f)
-                    audio.hit(state.settings.soundEnabled)
-                    continue
+        // obstacles (Gravity Float passes harmlessly above the course)
+        if (state.floatMs <= 0f) {
+            val oit = state.obstacles.iterator()
+            while (oit.hasNext()) {
+                val o = oit.next()
+                if (overlaps(dRect, o.hitbox())) {
+                    if (state.invincibilityMs > 0f || state.nitroMs > 0f) {
+                        // ram kill / nitro destroys obstacles
+                        oit.remove()
+                        state.flashMs = 120f
+                        state.shakeMs = 120f
+                        state.shakeMag = 4f
+                        spawnHitBurst(state, o.x + o.width / 2f, o.y + o.height / 2f)
+                        audio.hit(state.settings.soundEnabled)
+                        continue
+                    }
+                    if (state.hasPower(PowerUpType.SHIELD)) {
+                        // consume shield
+                        state.activePowers.removeAll { it.type == PowerUpType.SHIELD }
+                        oit.remove()
+                        state.flashMs = 200f
+                        state.shakeMs = 200f
+                        state.shakeMag = 6f
+                        spawnHitBurst(state, o.x + o.width / 2f, o.y + o.height / 2f)
+                        audio.hit(state.settings.soundEnabled)
+                    } else {
+                        killDino(state)
+                    }
+                    return
                 }
-                if (state.hasPower(PowerUpType.SHIELD)) {
-                    // consume shield
-                    state.activePowers.removeAll { it.type == PowerUpType.SHIELD }
-                    oit.remove()
-                    state.flashMs = 200f
-                    state.shakeMs = 200f
-                    state.shakeMag = 6f
-                    spawnHitBurst(state, o.x + o.width / 2f, o.y + o.height / 2f)
-                    audio.hit(state.settings.soundEnabled)
-                } else {
-                    killDino(state)
-                }
-                return
             }
         }
 
-        // enemies (nitro does NOT protect against enemies per spec)
+        // enemies (nitro does NOT protect against enemies per spec; float glides over them)
+        if (state.floatMs > 0f) return
         val eit = state.enemies.iterator()
         while (eit.hasNext()) {
             val e = eit.next()
@@ -860,72 +1192,81 @@ class GameEngine(
         }
     }
 
+    /** Buys a spell book from the shop: unlocks its distinct spell at L1 and selects it. */
     fun buyBook(state: GameState, offer: BookOffer): Boolean {
         if (state.coinsBank < offer.price) return false
-        if (state.library.any { it.id == offer.id }) return false
+        if (state.library.any { it.id == offer.id || it.variant == offer.variant }) return false
         state.coinsBank -= offer.price
+        val def = SpellCatalog.forVariant(offer.variant)
         state.library.add(
             OwnedBook(
-                id = offer.id, name = offer.name, skillId = offer.skillId,
-                requiredRuns = Balance.BOOK_STUDY_COINS, variant = offer.variant
+                id = offer.id, name = offer.name, skillId = def.skillId,
+                runsStudied = Balance.BOOK_STUDY_COINS,
+                requiredRuns = Balance.BOOK_STUDY_COINS,
+                studied = true, revealed = true,
+                variant = offer.variant
             )
         )
         state.shopBooks.removeAll { it.id == offer.id }
+        val sk = state.skills.firstOrNull { it.id == def.skillId }
+            ?: SkillState(def.skillId).also { state.skills.add(it) }
+        if (!sk.learned) {
+            sk.learned = true
+            sk.level = 1
+        }
+        if (state.selectedBookId == null || state.library.none { it.id == state.selectedBookId }) {
+            state.selectedBookId = offer.id
+        }
+        showToast(state, "LEARNED ${def.name}!", 2200f)
+        syncBookProgress(state)
         state.uiTick++
         onSave(state)
         return true
     }
 
+    /** Equips an owned spell book for the next run (loadout selection, outside a run only). */
+    fun equipBook(state: GameState, bookId: String): Boolean {
+        if (state.phase == GamePhase.RUNNING || state.phase == GamePhase.PAUSED) return false
+        val b = state.library.find { it.id == bookId } ?: return false
+        if (state.selectedBookId == b.id) return false
+        state.selectedBookId = b.id
+        state.spellCooldownMs = 0f
+        state.uiTick++
+        onSave(state)
+        return true
+    }
+
+    /** Upgrades an owned spell book one level using rare diamonds (L1..L5). */
+    fun upgradeBook(state: GameState, bookId: String): Boolean {
+        val b = state.library.find { it.id == bookId } ?: return false
+        val def = SpellCatalog.forVariant(b.variant)
+        val sk = state.skills.firstOrNull { it.id == def.skillId } ?: return false
+        if (!sk.learned) return false
+        val lvl = sk.level.coerceIn(1, SpellCatalog.MAX_LEVEL)
+        val cost = SpellCatalog.upgradeCost(lvl)
+        if (cost <= 0 || state.diamonds < cost) return false
+        state.diamonds -= cost
+        sk.level = (lvl + 1).coerceAtMost(SpellCatalog.MAX_LEVEL)
+        b.studied = true
+        b.revealed = true
+        showToast(state, "${def.name} LV ${sk.level}!", 2200f)
+        syncBookProgress(state)
+        state.uiTick++
+        onSave(state)
+        return true
+    }
+
+    private fun syncBookProgress(state: GameState) {
+        state.totalBooksStudied = maxOf(state.totalBooksStudied, state.library.map { it.variant }.distinct().size)
+        state.totalSkillLevels = maxOf(state.totalSkillLevels, state.totalSpellLevels())
+        updateAchievement(state, "scholar", state.totalBooksStudied)
+        updateAchievement(state, "skill_master", state.totalSkillLevels)
+    }
+
     fun studyBooksOnRunEnd(state: GameState) {
         // refresh shop offers after each run
-        state.shopBooks = generateShopBooks(System.currentTimeMillis())
+        state.shopBooks = generateShopBooks(System.currentTimeMillis(), state.library.map { it.variant }.toSet())
         state.uiTick++
-    }
-
-    fun addBookStudyProgress(state: GameState, coinsEarned: Int) {
-        if (coinsEarned <= 0) return
-        var changed = false
-        for (b in state.library) {
-            if (b.studied) continue
-            b.runsStudied = (b.runsStudied + coinsEarned).coerceAtMost(b.requiredRuns)
-            if (b.runsStudied >= b.requiredRuns) {
-                b.studied = true
-                revealBook(state, b)
-                changed = true
-            }
-        }
-        if (changed) state.uiTick++
-    }
-
-    private fun revealBook(state: GameState, b: OwnedBook) {
-        b.revealed = true
-        val skill = state.arrowSkill()
-        if (skill != null) {
-            var mastered = false
-            if (!skill.learned) {
-                skill.learned = true
-                skill.level = 1
-                showToast(state, "LEARNED: ARROW FROM GOD!")
-            } else if (skill.level < 5) {
-                skill.level++
-                showToast(state, "ARROW LEVEL ${skill.level}!")
-            } else {
-                val bonus = 120
-                mastered = true
-                grantCoins(state, bonus)
-                showToast(state, "MASTERED! +$bonus COINS")
-            }
-            // v1.4 book-sprite reveal animation (sprite opens + glows, stays readable)
-            state.revealVariant = b.variant
-            state.revealLevel = skill.level
-            state.revealMastered = mastered
-            state.revealBookName = b.name
-            state.revealMs = 2200f
-            state.totalBooksStudied++
-            state.totalSkillLevels = (state.arrowSkill()?.level ?: 0)
-            updateAchievement(state, "scholar", state.totalBooksStudied)
-            updateAchievement(state, "skill_master", state.totalSkillLevels)
-        }
     }
 
     /** Buys (if needed) and equips a character. Cosmetic only: no effect on physics or hitbox rules. */

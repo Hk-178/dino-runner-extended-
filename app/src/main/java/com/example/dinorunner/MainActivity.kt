@@ -54,13 +54,11 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import com.example.dinorunner.game.AchievementsPanel
 import com.example.dinorunner.game.AchievementLogic
 import com.example.dinorunner.game.Balance
 import com.example.dinorunner.game.CharacterCatalog
 import com.example.dinorunner.game.CharactersPanel
 import com.example.dinorunner.game.CollectionPanel
-import com.example.dinorunner.game.SkillRevealOverlay
 import com.example.dinorunner.game.ControlButtons
 import com.example.dinorunner.game.DinoUi
 import com.example.dinorunner.game.GameAudio
@@ -70,6 +68,8 @@ import com.example.dinorunner.game.GamePhase
 import com.example.dinorunner.game.GameRepository
 import com.example.dinorunner.game.GameState
 import com.example.dinorunner.game.HomeScreen
+import com.example.dinorunner.game.LoadoutPanel
+import com.example.dinorunner.game.SpellCatalog
 import com.example.dinorunner.game.PauseButton
 import com.example.dinorunner.game.PauseMenu
 import com.example.dinorunner.game.SettingsPanel
@@ -128,18 +128,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/**
- * Recomposition bridge for the in-run study reveal: ticks whenever [tick] changes
- * (the game loop runs while revealMs > 0) without recomposing the rest of the screen.
- */
-@Composable
-private fun RevealHost(state: GameState, tick: Long) {
-    if (state.revealMs > 0f && tick >= 0L) {
-        SkillRevealOverlay(state)
-    }
-}
-
-private enum class Overlay { NONE, PAUSE, SETTINGS, SHOP, ACHIEVEMENTS, COLLECTION, CHARACTERS }
+private enum class Overlay { NONE, PAUSE, SETTINGS, SHOP, COLLECTION, CHARACTERS, LOADOUT }
 
 @Composable
 fun DinoRunnerApp(
@@ -285,7 +274,7 @@ fun DinoRunnerApp(
                         onDuckPressed = { engine.onDuckPressed(state) },
                         onDuckReleased = { engine.onDuckReleased(state) },
                         onInvincibility = { engine.activateInvincibility(state) },
-                        onSkill = { engine.useArrowSkill(state) }
+                        onSkill = { engine.castSelectedSpell(state) }
                     )
                 }
             }
@@ -327,9 +316,13 @@ fun DinoRunnerApp(
                             engine.syncAchievements(state, silent = true)
                             overlay = Overlay.COLLECTION
                         },
-                        onAchievements = { engine.syncAchievements(state); overlay = Overlay.ACHIEVEMENTS },
+                        onLoadout = {
+                            engine.syncAchievements(state, silent = true)
+                            overlay = Overlay.LOADOUT
+                        },
                         onSettings = { overlay = Overlay.SETTINGS },
-                        onDebug = { debugOpen = !debugOpen }
+                        onDebug = { debugOpen = !debugOpen },
+                        equippedSpell = state.selectedSpell()?.name
                     )
                     GamePhase.GAME_OVER -> GameOverOverlay(
                         score = state.score,
@@ -347,9 +340,6 @@ fun DinoRunnerApp(
                     else -> {}
                 }
             }
-
-            // v1.4 skill reveal animation (custom book sprite opens with glow + milestone text)
-            RevealHost(state, frameTick)
 
             when (overlay) {
                 Overlay.PAUSE -> PauseMenu(
@@ -399,18 +389,27 @@ fun DinoRunnerApp(
                         onClose = { closePanel() }
                     )
                 }
-                Overlay.ACHIEVEMENTS -> AchievementsPanel(
+                Overlay.COLLECTION -> CollectionPanel(
                     state = state,
                     onClaim = { id ->
                         engine.claimAchievement(state, id)
                         state.requestRedraw()
                         saveNow()
                     },
-                    onOpenCollection = { overlay = Overlay.COLLECTION },
                     onClose = { closePanel() }
                 )
-                Overlay.COLLECTION -> CollectionPanel(
+                Overlay.LOADOUT -> LoadoutPanel(
                     state = state,
+                    onEquip = { id ->
+                        engine.equipBook(state, id)
+                        state.requestRedraw()
+                        saveNow()
+                    },
+                    onUpgrade = { id ->
+                        engine.upgradeBook(state, id)
+                        state.requestRedraw()
+                        saveNow()
+                    },
                     onClose = { closePanel() }
                 )
                 Overlay.CHARACTERS -> CharactersPanel(
@@ -442,8 +441,12 @@ fun DinoRunnerApp(
                         PixelButton("UNLOCK", {
                             for (c in CharacterCatalog.all) state.ownedSkins.add(c.id)
                             state.invincibilityCount += 5
-                            state.arrowSkill()?.let { it.learned = true; if (it.level < 5) it.level = 5 }
-                            state.totalSkillLevels = 5
+                            for (def in SpellCatalog.all()) {
+                                val sk = state.skills.firstOrNull { it.id == def.skillId }
+                                    ?: com.example.dinorunner.game.SkillState(def.skillId).also { state.skills.add(it) }
+                                sk.learned = true
+                                sk.level = 5
+                            }
                             engine.syncAchievements(state, silent = true)
                             state.uiTick++; saveNow()
                         }, size = 7.sp, minWidth = 70.dp)

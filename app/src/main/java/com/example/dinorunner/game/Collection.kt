@@ -244,22 +244,33 @@ fun PixelBadge(
 @Composable
 fun CollectionPanel(
     state: GameState,
+    onClaim: (String) -> Unit,
     onClose: () -> Unit
 ) {
     state.uiTick
     val earnedCount = AchievementLogic.earnedBadgeCount(state)
     val total = AchievementLogic.totalBadges()
     var selected by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    val claimable = ACHIEVEMENTS.count { def ->
+        val p = state.achievementProgress(def.id) ?: AchievementProgress(def.id)
+        p.canClaim(def)
+    }
 
     PanelScaffold("COLLECTION", onClose) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PixelText("BADGES $earnedCount/$total", 10.sp)
+            PixelText("BADGES $earnedCount/$total", 9.sp)
             Spacer(Modifier.weight(1f))
             val sets = ACHIEVEMENTS.count { def ->
                 (state.achievementProgress(def.id)?.level ?: 0) >= def.targets.size
             }
             PixelText("SETS COMPLETE $sets/${ACHIEVEMENTS.size}", 7.sp, DinoUi.Dim)
         }
+        Spacer(Modifier.height(4.dp))
+        PixelText(
+            if (claimable > 0) "ACHIEVEMENTS & BADGES - $claimable READY TO CLAIM" else "ACHIEVEMENTS & BADGES - TAP A BADGE FOR DETAILS",
+            6.sp,
+            if (claimable > 0) DinoUi.Ink else DinoUi.Dim
+        )
         Spacer(Modifier.height(8.dp))
         Box(Modifier.fillMaxWidth().weight(1f)) {
             LazyColumn(
@@ -268,21 +279,40 @@ fun CollectionPanel(
             ) {
                 items(ACHIEVEMENTS, key = { it.id }) { def ->
                     val p = state.achievementProgress(def.id) ?: AchievementProgress(def.id)
+                    val maxed = p.isMaxed(def)
+                    val target = p.currentTarget(def)
+                    val fraction = if (maxed) 1f else (p.progress.toFloat() / target.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val canClaim = p.canClaim(def)
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .pixelFrame(DinoUi.Soft, DinoUi.Ink, 2.dp)
+                            .pixelFrame(if (canClaim) DinoUi.Paper else DinoUi.Soft, DinoUi.Ink, 2.dp)
                             .padding(8.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            PixelText(def.title.uppercase(), 8.sp, modifier = Modifier.weight(1f))
-                            if (p.setBonusClaimed) {
-                                PixelText("SET COMPLETE", 6.sp, DinoUi.Dim)
-                            } else {
-                                PixelText("LV ${p.level}/${def.targets.size}", 6.sp, DinoUi.Dim)
+                            Column(Modifier.weight(1f)) {
+                                PixelText(def.title.uppercase(), 8.sp)
+                                Spacer(Modifier.height(2.dp))
+                                PixelText("${def.description.uppercase()}  -  LV ${p.level}/${def.targets.size}", 6.sp, DinoUi.Dim)
+                            }
+                            when {
+                                canClaim -> PixelButton(
+                                    text = "CLAIM +${p.rewardForLevel(p.level)}",
+                                    onClick = { onClaim(def.id) },
+                                    filled = true,
+                                    size = 7.sp,
+                                    minWidth = 86.dp
+                                )
+                                maxed -> PixelText("MAXED", 7.sp, DinoUi.Dim)
+                                else -> PixelText("NEXT $target", 6.sp, DinoUi.Dim)
                             }
                         }
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(5.dp))
+                        PixelProgress(fraction)
+                        Spacer(Modifier.height(3.dp))
+                        val shown = minOf(p.progress, target)
+                        PixelText(if (maxed) "COMPLETE  $shown/$target" else "PROGRESS $shown/$target", 6.sp, DinoUi.Dim)
+                        Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (tier in def.targets.indices) {
                                 val earned = tier < p.level
@@ -297,8 +327,7 @@ fun CollectionPanel(
                                         achievementId = def.id,
                                         tier = tier,
                                         earned = earned,
-                                        size = 40.dp,
-                                        modifier = if (p.setBonusClaimed) Modifier.background(Color.Transparent) else Modifier
+                                        size = 36.dp
                                     )
                                     Spacer(Modifier.height(2.dp))
                                     PixelText(
@@ -322,6 +351,7 @@ fun CollectionPanel(
                         def = def,
                         tier = sel.second,
                         state = state,
+                        onClaim = { onClaim(def.id) },
                         onDismiss = { selected = null },
                         modifier = Modifier.align(Alignment.Center)
                     )
@@ -336,6 +366,7 @@ private fun BadgeDetailCard(
     def: AchievementDef,
     tier: Int,
     state: GameState,
+    onClaim: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -344,6 +375,7 @@ private fun BadgeDetailCard(
     val target = def.targets[tier]
     val earnedAt = p.earnedAt.getOrNull(tier) ?: 0L
     val earnedStat = p.earnedStat.getOrNull(tier) ?: p.progress
+    val canClaim = p.canClaim(def)
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -401,11 +433,20 @@ private fun BadgeDetailCard(
             PixelText(
                 when {
                     earned -> "$earnedStat"
-                    p.progress >= target -> "READY - CLAIM IN ACHIEVEMENTS"
+                    p.progress >= target -> "READY - CLAIM BELOW"
                     else -> "CURRENT ${minOf(p.progress, target)}/$target"
                 },
                 8.sp
             )
+            if (canClaim) {
+                Spacer(Modifier.height(12.dp))
+                PixelButton(
+                    text = "CLAIM +${p.rewardForLevel(p.level)} COINS",
+                    onClick = onClaim,
+                    filled = true,
+                    size = 9.sp
+                )
+            }
         }
     }
 }
