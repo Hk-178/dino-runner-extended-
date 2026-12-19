@@ -88,6 +88,7 @@ class AchievementLogicTest {
         state.totalBooksStudied = 2
         state.totalSkillLevels = 3
         state.ownedSkins = mutableSetOf("classic", "mint", "blaze")
+        state.totalUnluckyDeaths = 5
         val announced = AchievementLogic.syncAll(state)
         assertEquals(ACHIEVEMENTS.size, announced.size)
         assertEquals(1234, state.achievementProgress("runner")!!.progress)
@@ -101,6 +102,7 @@ class AchievementLogicTest {
         assertEquals(2, state.achievementProgress("scholar")!!.progress)
         assertEquals(3, state.achievementProgress("skill_master")!!.progress)
         assertEquals(3, state.achievementProgress("collector_chars")!!.progress)
+        assertEquals(5, state.achievementProgress("unlucky")!!.progress)
         assertTrue(AchievementLogic.syncAll(state).isEmpty())
     }
 

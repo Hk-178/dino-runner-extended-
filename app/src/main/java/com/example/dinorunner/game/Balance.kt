@@ -142,6 +142,7 @@ object Balance {
     val ACH_SCHOLAR = listOf(1, 2, 3, 4, 6)                       // spell books owned
     val ACH_SKILL_MASTER = listOf(1, 3, 6, 10, 18)                // total spell levels
     val ACH_COLLECTOR_CHARS = listOf(2, 4, 7, 10, 13)             // characters owned (v1.4)
+    val ACH_UNLUCKY = listOf(5, 10, 50, 75, 100)                  // deaths with score < 100
 
     fun isDifficultyUnlocked(d: Difficulty, bestNormal: Int, bestHard: Int): Boolean = when (d) {
         Difficulty.CHILL, Difficulty.NORMAL -> true

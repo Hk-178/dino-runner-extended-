@@ -46,6 +46,7 @@ object PrefKeys {
     // v1.5 spell books / diamonds
     val DIAMONDS = intPreferencesKey("diamonds")
     val SELECTED_BOOK = stringPreferencesKey("selected_book")
+    val TOTAL_UNLUCKY = intPreferencesKey("total_unlucky")
 }
 
 class GameRepository(private val context: Context) {
@@ -99,6 +100,7 @@ class GameRepository(private val context: Context) {
         state.totalArrowsFired = prefs[PrefKeys.TOTAL_ARROWS] ?: 0
         state.totalBooksStudied = prefs[PrefKeys.TOTAL_BOOKS] ?: 0
         state.totalSkillLevels = prefs[PrefKeys.TOTAL_SKILL_LEVELS] ?: 0
+        state.totalUnluckyDeaths = prefs[PrefKeys.TOTAL_UNLUCKY] ?: 0
 
         val achStr = prefs[PrefKeys.ACHIEVEMENTS]
         if (!achStr.isNullOrBlank()) {

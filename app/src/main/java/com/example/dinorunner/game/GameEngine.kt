@@ -1107,6 +1107,10 @@ class GameEngine(
         updateAchievement(state, "bird_dodger", state.totalBirdsDodged)
         updateAchievement(state, "collector", state.totalCoinsCollected)
         updateAchievement(state, "marathon", state.totalDistance)
+        if (state.score < 100) {
+            state.totalUnluckyDeaths++
+            updateAchievement(state, "unlucky", state.totalUnluckyDeaths)
+        }
 
         val diff = state.settings.difficulty
         val prevBest = state.bestByDifficulty[diff] ?: 0
