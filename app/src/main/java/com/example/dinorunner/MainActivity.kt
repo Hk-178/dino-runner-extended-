@@ -13,6 +13,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
@@ -53,7 +55,9 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.dinorunner.game.AchievementsPanel
+import com.example.dinorunner.game.AchievementLogic
 import com.example.dinorunner.game.Balance
+import com.example.dinorunner.game.CollectionPanel
 import com.example.dinorunner.game.ControlButtons
 import com.example.dinorunner.game.DinoUi
 import com.example.dinorunner.game.GameAudio
@@ -121,7 +125,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Overlay { NONE, PAUSE, SETTINGS, SHOP, ACHIEVEMENTS }
+private enum class Overlay { NONE, PAUSE, SETTINGS, SHOP, ACHIEVEMENTS, COLLECTION }
 
 @Composable
 fun DinoRunnerApp(
@@ -164,6 +168,7 @@ fun DinoRunnerApp(
     LaunchedEffect(Unit) {
         repo.loadInto(state)
         engine.syncAchievements(state, silent = true)
+        repo.save(state)
         audio.init()
         state.requestRedraw()
     }
@@ -276,6 +281,7 @@ fun DinoRunnerApp(
                     GamePhase.READY -> HomeScreen(
                         selectedDifficulty = state.settings.difficulty,
                         bestScore = state.bestForCurrent(),
+                        titleUnlocked = AchievementLogic.allSetsComplete(state),
                         onToggleDifficulty = {
                             val order = Balance.Difficulty.entries
                             val cur = state.settings.difficulty
@@ -299,6 +305,10 @@ fun DinoRunnerApp(
                             saveNow()
                         },
                         onShop = { overlay = Overlay.SHOP },
+                        onCollection = {
+                            engine.syncAchievements(state, silent = true)
+                            overlay = Overlay.COLLECTION
+                        },
                         onAchievements = { engine.syncAchievements(state); overlay = Overlay.ACHIEVEMENTS },
                         onSettings = { overlay = Overlay.SETTINGS },
                         onDebug = { debugOpen = !debugOpen }
@@ -375,6 +385,11 @@ fun DinoRunnerApp(
                         state.requestRedraw()
                         saveNow()
                     },
+                    onOpenCollection = { overlay = Overlay.COLLECTION },
+                    onClose = { closePanel() }
+                )
+                Overlay.COLLECTION -> CollectionPanel(
+                    state = state,
                     onClose = { closePanel() }
                 )
                 Overlay.NONE -> {}
@@ -408,6 +423,39 @@ fun DinoRunnerApp(
                         PixelButton("BAT", { val y=state.groundTop()-110f; state.enemies.add(Enemy(EnemyType.BONE_BAT, state.world.width + 60f, y,56f,36f, baseY=y)); state.requestRedraw() }, size = 6.sp, minWidth = 50.dp)
                         PixelButton("ROCK", { state.enemies.add(Enemy(EnemyType.BOULDER, state.world.width + 60f, state.groundTop()-58f,58f,58f)); state.requestRedraw() }, size = 6.sp, minWidth = 50.dp)
                         PixelButton("HAWK", { state.enemies.add(Enemy(EnemyType.SKY_HAWK, state.world.width + 120f, 40f,64f,40f)); state.requestRedraw() }, size = 6.sp, minWidth = 50.dp)
+                    }
+                    PixelText("COMPLETE ACHIEVEMENT LEVEL", 6.sp, DinoUi.Dim)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        for (def in com.example.dinorunner.game.ACHIEVEMENTS) {
+                            val short = when (def.id) {
+                                "runner" -> "RUN"
+                                "marathon" -> "MAR"
+                                "collector" -> "COIN"
+                                "bird_dodger" -> "BIRD"
+                                "monster_hunter" -> "HUNT"
+                                "unstoppable" -> "INV"
+                                "speed_demon" -> "NITRO"
+                                "archer" -> "ARW"
+                                "scholar" -> "BOOK"
+                                "skill_master" -> "SKILL"
+                                "collector_chars" -> "CHARS"
+                                else -> def.id.take(4).uppercase()
+                            }
+                            PixelButton(short, {
+                                val p = state.achievementProgress(def.id)
+                                val target = def.targets.getOrNull(p?.level ?: def.targets.size)
+                                if (p != null && target != null) {
+                                    p.progress = maxOf(p.progress, target)
+                                    engine.syncAchievements(state)
+                                    state.uiTick++
+                                    state.requestRedraw()
+                                    saveNow()
+                                }
+                            }, size = 6.sp, minWidth = 42.dp)
+                        }
                     }
                 }
             }

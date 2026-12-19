@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
@@ -47,9 +48,11 @@ fun performHaptic(view: View) {
 fun HomeScreen(
     selectedDifficulty: Balance.Difficulty,
     bestScore: Int,
+    titleUnlocked: Boolean = false,
     onToggleDifficulty: () -> Unit,
     onPlay: () -> Unit,
     onShop: () -> Unit,
+    onCollection: () -> Unit,
     onAchievements: () -> Unit,
     onSettings: () -> Unit,
     onDebug: () -> Unit = {}
@@ -68,6 +71,10 @@ fun HomeScreen(
             }
             Spacer(Modifier.height(6.dp))
             PixelText("EXTENDED EDITION", 8.sp, DinoUi.Dim, align = TextAlign.Center)
+            if (titleUnlocked) {
+                Spacer(Modifier.height(6.dp))
+                PixelText("TITLE: ${Balance.ACHIEVEMENT_TITLE}", 7.sp, Color(0xFF8D6E63), align = TextAlign.Center)
+            }
             Spacer(Modifier.height(10.dp))
             PixelText("BEST ${selectedDifficulty.label}  ${bestScore.toString().padStart(5, '0')}", 8.sp, DinoUi.Dim, align = TextAlign.Center)
             Spacer(Modifier.height(18.dp))
@@ -76,10 +83,11 @@ fun HomeScreen(
                 PixelButton(selectedDifficulty.label, onToggleDifficulty, size = 8.sp, minWidth = 84.dp)
             }
             Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PixelButton("SHOP", onShop, size = 9.sp, minWidth = 90.dp)
-                PixelButton("ACHIEVEMENTS", onAchievements, size = 9.sp)
-                PixelButton("SETTINGS", onSettings, size = 9.sp, minWidth = 90.dp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                PixelButton("SHOP", onShop, size = 8.sp, minWidth = 72.dp)
+                PixelButton("COLLECTION", onCollection, size = 8.sp)
+                PixelButton("ACHIEVEMENTS", onAchievements, size = 8.sp)
+                PixelButton("SETTINGS", onSettings, size = 8.sp, minWidth = 72.dp)
             }
         }
     }

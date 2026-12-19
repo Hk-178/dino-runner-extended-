@@ -172,13 +172,129 @@ data class AchievementDef(
 
 data class AchievementProgress(
     val id: String,
-    var level: Int = 0,      // levels claimed (0-5)
-    var progress: Int = 0    // current stat value
+    var level: Int = 0,          // levels claimed (0-5)
+    var progress: Int = 0,       // best stat value ever seen
+    var notifiedLevel: Int = 0,  // highest reached level already announced by toast
+    val earnedAt: MutableList<Long> = mutableListOf(),   // claim timestamp per claimed level
+    val earnedStat: MutableList<Int> = mutableListOf(),  // stat value at claim time
+    var setBonusClaimed: Boolean = false                 // one-time bonus for all 5 levels
 ) {
     fun isMaxed(def: AchievementDef): Boolean = level >= def.targets.size
     fun currentTarget(def: AchievementDef): Int = if (isMaxed(def)) def.targets.last() else def.targets[level]
     fun rewardForLevel(levelIndex: Int): Int = Balance.ACHIEVEMENT_REWARDS.getOrElse(levelIndex) { 400 }
     fun canClaim(def: AchievementDef): Boolean = !isMaxed(def) && progress >= def.targets[level]
+}
+
+/** Pure achievement tracking/claim rules shared by the engine and JVM unit tests. */
+object AchievementLogic {
+    data class ClaimOutcome(
+        val claimed: Boolean = false,
+        val reward: Int = 0,
+        val bonus: Int = 0,
+        val level: Int = 0,
+        val allSetsComplete: Boolean = false
+    )
+
+    /** Raise progress monotonically; returns the reached level when a new badge becomes claimable. */
+    fun updateProgress(state: GameState, id: String, value: Int): Int {
+        val def = state.achievementDef(id) ?: return 0
+        val p = state.achievementProgress(id) ?: return 0
+        if (value > p.progress) p.progress = value
+        if (p.notifiedLevel < p.level) p.notifiedLevel = p.level
+        val reached = def.targets.count { p.progress >= it }
+        if (reached > p.notifiedLevel) {
+            p.notifiedLevel = reached
+            return reached
+        }
+        return 0
+    }
+
+    /** Sync every achievement from lifetime counters; silent sync still advances notifiedLevel. */
+    fun syncAll(state: GameState): List<Pair<String, Int>> {
+        val announced = mutableListOf<Pair<String, Int>>()
+        for ((id, value) in lifetimeValues(state)) {
+            val lvl = updateProgress(state, id, value)
+            if (lvl > 0) announced.add(id to lvl)
+        }
+        grantPendingSetBonuses(state)
+        return announced
+    }
+
+    fun lifetimeValues(state: GameState): List<Pair<String, Int>> = listOf(
+        "runner" to (state.bestByDifficulty.values.maxOrNull() ?: 0),
+        "marathon" to state.totalDistance,
+        "collector" to state.totalCoinsCollected,
+        "bird_dodger" to state.totalBirdsDodged,
+        "monster_hunter" to state.totalEnemiesKilled,
+        "unstoppable" to state.totalInvincibilityUses,
+        "speed_demon" to state.totalNitroUses,
+        "archer" to state.totalArrowsFired,
+        "scholar" to state.totalBooksStudied,
+        "skill_master" to state.totalSkillLevels
+    )
+
+    fun claim(state: GameState, id: String, nowMs: Long = System.currentTimeMillis()): ClaimOutcome {
+        val def = state.achievementDef(id) ?: return ClaimOutcome()
+        val p = state.achievementProgress(id) ?: return ClaimOutcome()
+        if (!p.canClaim(def)) return ClaimOutcome()
+        val tier = p.level
+        val statAtTime = p.progress
+        p.level = tier + 1
+        val reward = p.rewardForLevel(tier)
+        state.coinsBank += reward
+        p.earnedAt.add(nowMs)
+        p.earnedStat.add(statAtTime)
+        if (p.notifiedLevel < p.level) p.notifiedLevel = p.level
+        var bonus = 0
+        if (p.level >= def.targets.size && !p.setBonusClaimed) {
+            p.setBonusClaimed = true
+            bonus = Balance.ACHIEVEMENT_SET_BONUS
+            state.coinsBank += bonus
+        }
+        state.uiTick++
+        return ClaimOutcome(
+            claimed = true,
+            reward = reward,
+            bonus = bonus,
+            level = p.level,
+            allSetsComplete = allSetsComplete(state)
+        )
+    }
+
+    /** Legacy v1.3 saves could already have level 5 before set bonuses existed. */
+    fun grantPendingSetBonuses(state: GameState) {
+        for (def in ACHIEVEMENTS) {
+            val p = state.achievementProgress(def.id) ?: continue
+            if (p.level >= def.targets.size && !p.setBonusClaimed) {
+                p.setBonusClaimed = true
+                state.coinsBank += Balance.ACHIEVEMENT_SET_BONUS
+            }
+        }
+    }
+
+    fun allSetsComplete(state: GameState): Boolean =
+        ACHIEVEMENTS.all { def ->
+            val p = state.achievementProgress(def.id)
+            p != null && p.level >= def.targets.size
+        }
+
+    fun earnedBadgeCount(state: GameState): Int =
+        ACHIEVEMENTS.sumOf { def -> state.achievementProgress(def.id)?.level ?: 0 }
+
+    fun totalBadges(): Int = ACHIEVEMENTS.sumOf { it.targets.size }
+
+    /** Fill legacy badge history if an old save had claimed levels but no timestamps. */
+    fun normalizeHistory(state: GameState) {
+        for (def in ACHIEVEMENTS) {
+            val p = state.achievementProgress(def.id) ?: continue
+            p.level = p.level.coerceIn(0, def.targets.size)
+            while (p.earnedAt.size < p.level) p.earnedAt.add(0L)
+            while (p.earnedStat.size < p.level) p.earnedStat.add(p.progress)
+            while (p.earnedAt.size > p.level) p.earnedAt.removeAt(p.earnedAt.size - 1)
+            while (p.earnedStat.size > p.level) p.earnedStat.removeAt(p.earnedStat.size - 1)
+            if (p.notifiedLevel < p.level) p.notifiedLevel = p.level
+        }
+    }
 }
 
 data class SkinDef(
@@ -289,6 +405,7 @@ class GameState {
 
     var score: Int = 0
     var scoreAccum: Float = 0f
+    var distanceCarry: Float = 0f // fractional lifetime distance so 60/120Hz both count accurately
     var coinsRun: Int = 0
     var distanceRun: Float = 0f // meters-ish (score units)
     var scroll: Float = 0f      // world scroll in px, drives ground + parallax

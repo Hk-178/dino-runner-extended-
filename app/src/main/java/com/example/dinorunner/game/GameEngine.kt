@@ -352,6 +352,7 @@ class GameEngine(
                     state.birdsDodgedRun++
                     state.totalBirdsDodged++
                     updateMission(state, "birds20", state.totalBirdsDodged)
+                    updateAchievement(state, "bird_dodger", state.totalBirdsDodged)
                 }
             }
             if (o.x + o.width < -60f) it.remove()
@@ -489,9 +490,7 @@ class GameEngine(
                     e.alive = false
                     eIt.remove()
                     state.totalEnemiesKilled++
-                    val coins = Balance.ENEMY_KILL_COIN
-                    state.coinsBank += coins
-                    state.coinsRun += coins
+                    grantCoins(state, Balance.ENEMY_KILL_COIN)
                     updateAchievement(state, "monster_hunter", state.totalEnemiesKilled)
                     spawnHitBurst(state, e.x + e.w / 2f, e.y + e.h / 2f)
                     if (state.arrowPierces()) {
@@ -584,8 +583,17 @@ class GameEngine(
     }
 
     private fun updateScore(state: GameState, dt: Float, speed: Float) {
-        state.distanceRun += speed * dt / 10f
-        state.totalDistance += (speed * dt / 10f).toInt()
+        val dist = speed * dt / 10f
+        state.distanceRun += dist
+        // Carry the fractional part: truncating each frame loses all distance below ~600 speed at 60Hz.
+        val accumulated = dist + state.distanceCarry
+        val whole = accumulated.toInt()
+        if (whole > 0) {
+            state.totalDistance += whole
+            state.distanceCarry = accumulated - whole
+        } else {
+            state.distanceCarry = accumulated
+        }
         state.scoreAccum += speed * dt * 0.04f * state.scoreMultiplier()
         val newScore = state.scoreAccum.toInt()
         if (newScore > state.score) {
@@ -629,11 +637,7 @@ class GameEngine(
                 cit.remove()
                 val gain = 1 // coin value
                 val scaled = max(1, kotlin.math.round(gain * state.coinMultiplier()).toInt())
-                state.coinsRun += scaled
-                state.coinsBank += scaled
-                state.totalCoinsCollected += scaled
-                updateMission(state, "coins50", state.totalCoinsCollected)
-                updateAchievement(state, "collector", state.totalCoinsCollected)
+                grantCoins(state, scaled)
                 addBookStudyProgress(state, scaled)
                 spawnSparkle(state, c.x, c.y, 0xFFFFD54F)
                 audio.coin(state.settings.soundEnabled)
@@ -697,9 +701,7 @@ class GameEngine(
                     state.shakeMag = 5f
                     spawnHitBurst(state, e.x + e.w / 2f, e.y + e.h / 2f)
                     state.totalEnemiesKilled++
-                    val coins = Balance.ENEMY_KILL_COIN
-                    state.coinsBank += coins
-                    state.coinsRun += coins
+                    grantCoins(state, Balance.ENEMY_KILL_COIN)
                     updateAchievement(state, "monster_hunter", state.totalEnemiesKilled)
                     audio.hit(state.settings.soundEnabled)
                     continue
@@ -792,54 +794,48 @@ class GameEngine(
         state.toastMs = ms
     }
 
-    private fun updateAchievement(state: GameState, id: String, value: Int) {
+    /** Single path for all gameplay coin income so lifetime Collector stays in sync with the bank. */
+    private fun grantCoins(state: GameState, amount: Int) {
+        if (amount <= 0) return
+        state.coinsBank += amount
+        state.coinsRun += amount
+        state.totalCoinsCollected += amount
+        updateMission(state, "coins50", state.totalCoinsCollected)
+        updateAchievement(state, "collector", state.totalCoinsCollected)
+    }
+
+    private fun announceAchievement(state: GameState, id: String, level: Int) {
         val def = state.achievementDef(id) ?: return
-        val p = state.achievementProgress(id) ?: return
-        if (p.progress < value) p.progress = value
-        if (p.canClaim(def)) {
-            val lvl = p.level + 1
-            val name = def.title.uppercase()
-            val msg = if (lvl <= 1) "$name UNLOCKED" else "$name LV$lvl UNLOCKED"
-            showToast(state, msg, 2600f)
-        }
+        val name = def.title.uppercase()
+        val msg = if (level <= 1) "$name UNLOCKED" else "$name LV$level UNLOCKED"
+        showToast(state, msg, 2600f)
+    }
+
+    private fun updateAchievement(state: GameState, id: String, value: Int) {
+        val reached = AchievementLogic.updateProgress(state, id, value)
+        if (reached > 0) announceAchievement(state, id, reached)
     }
 
     fun syncAchievements(state: GameState, silent: Boolean = false) {
-        fun up(id: String, value: Int) {
-            val def = state.achievementDef(id) ?: return
-            val p = state.achievementProgress(id) ?: return
-            if (p.progress < value) p.progress = value
-            if (!silent && p.canClaim(def)) {
-                val lvl = p.level + 1
-                val name = def.title.uppercase()
-                val msg = if (lvl <= 1) "$name UNLOCKED" else "$name LV$lvl UNLOCKED"
-                showToast(state, msg, 2600f)
-            }
+        val announced = AchievementLogic.syncAll(state)
+        if (!silent && announced.isNotEmpty()) {
+            val (id, lvl) = announced.maxByOrNull { it.second } ?: return
+            announceAchievement(state, id, lvl)
         }
-        up("runner", state.bestByDifficulty.values.maxOrNull() ?: 0)
-        up("marathon", state.totalDistance)
-        up("collector", state.totalCoinsCollected)
-        up("bird_dodger", state.totalBirdsDodged)
-        up("monster_hunter", state.totalEnemiesKilled)
-        up("unstoppable", state.totalInvincibilityUses)
-        up("speed_demon", state.totalNitroUses)
-        up("archer", state.totalArrowsFired)
-        up("scholar", state.totalBooksStudied)
-        up("skill_master", state.totalSkillLevels)
     }
 
     fun claimAchievement(state: GameState, id: String) {
-        val def = state.achievementDef(id) ?: return
-        val p = state.achievementProgress(id) ?: return
-        syncAchievements(state)
-        if (p.canClaim(def)) {
-            val reward = p.rewardForLevel(p.level)
-            p.level++
-            state.coinsBank += reward
-            state.uiTick++
-            showToast(state, "+$reward COINS", 1800f)
-            onSave(state)
+        val out = AchievementLogic.claim(state, id)
+        if (!out.claimed) return
+        state.uiTick++
+        val total = out.reward + out.bonus
+        val msg = when {
+            out.bonus > 0 && out.allSetsComplete -> "+$total COINS  TITLE UNLOCKED"
+            out.bonus > 0 -> "+$total COINS  SET BONUS!"
+            else -> "+$out.reward COINS"
         }
+        showToast(state, msg, if (out.bonus > 0) 2800f else 1800f)
+        onSave(state)
     }
 
     fun buyInvincibility(state: GameState): Boolean {
@@ -904,7 +900,7 @@ class GameEngine(
                 showToast(state, "ARROW LEVEL ${skill.level}!")
             } else {
                 val bonus = 120
-                state.coinsBank += bonus
+                grantCoins(state, bonus)
                 showToast(state, "MASTERED! +$bonus COINS")
             }
             state.totalBooksStudied++

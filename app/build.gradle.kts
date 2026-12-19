@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.dinorunner"
         minSdk = 24
         targetSdk = 37
-        versionCode = 5
-        versionName = "1.3"
+        versionCode = 6
+        versionName = "1.4"
     }
 
     signingConfigs {
@@ -87,4 +87,5 @@ dependencies {
     implementation("androidx.compose.runtime:runtime:$composeVersion")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("androidx.datastore:datastore-preferences:1.2.1")
+    testImplementation("junit:junit:4.13.2")
 }

@@ -100,6 +100,8 @@ object Balance {
 
     // Achievement level rewards
     val ACHIEVEMENT_REWARDS = listOf(25, 50, 100, 200, 400)
+    const val ACHIEVEMENT_SET_BONUS = 500
+    const val ACHIEVEMENT_TITLE = "LEGEND OF THE RUN"
 
     // Leveled achievement targets (5 levels each)
     val ACH_RUNNER = listOf(300, 700, 1200, 2000, 3500)          // best score in one run

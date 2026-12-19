@@ -95,16 +95,17 @@ class GameRepository(private val context: Context) {
 
         val achStr = prefs[PrefKeys.ACHIEVEMENTS]
         if (!achStr.isNullOrBlank()) {
-            decodeAchievements(achStr, state.achievements)
+            SaveCodec.decodeAchievements(achStr, state.achievements)
         }
         decodeSkills(prefs[PrefKeys.SKILLS], state.skills)
         decodeShopBooks(prefs[PrefKeys.SHOP_BOOKS], state.shopBooks)
         decodeLibrary(prefs[PrefKeys.LIBRARY], state.library)
         if (state.shopBooks.isEmpty()) state.shopBooks = generateShopBooks(System.currentTimeMillis())
         migrateMissionsToAchievements(state)
+        AchievementLogic.normalizeHistory(state)
 
-        // Ensure migrated bests are persisted
-        if (prefs[PrefKeys.SCHEMA_VERSION] == null || (prefs[PrefKeys.SCHEMA_VERSION] ?: 0) < 3) {
+        // Ensure migrated bests/saves are persisted under the current schema.
+        if (prefs[PrefKeys.SCHEMA_VERSION] == null || (prefs[PrefKeys.SCHEMA_VERSION] ?: 0) < 4) {
             save(state)
         }
     }
@@ -122,12 +123,12 @@ class GameRepository(private val context: Context) {
         val bestNormal = state.bestByDifficulty[Balance.Difficulty.NORMAL] ?: 0
         val bestHard = state.bestByDifficulty[Balance.Difficulty.HARD] ?: 0
         val bestInsane = state.bestByDifficulty[Balance.Difficulty.INSANE] ?: 0
-        val ach = encodeAchievements(state.achievements)
+        val ach = SaveCodec.encodeAchievements(state.achievements)
         val skills = encodeSkills(state.skills)
         val shopBooks = encodeShopBooks(state.shopBooks)
         val library = encodeLibrary(state.library)
         context.gameDataStore.edit { p ->
-            p[PrefKeys.SCHEMA_VERSION] = 3
+            p[PrefKeys.SCHEMA_VERSION] = 4
             p[PrefKeys.HIGH_SCORE] = maxOf(high, bestNormal)
             p[PrefKeys.BEST_CHILL] = bestChill
             p[PrefKeys.BEST_NORMAL] = bestNormal
@@ -176,23 +177,6 @@ class GameRepository(private val context: Context) {
             m.progress = f[1].toIntOrNull() ?: m.progress
             m.completed = f[2].toBooleanStrictOrNull() ?: m.completed
             m.claimed = f[3].toBooleanStrictOrNull() ?: m.claimed
-        }
-    }
-
-    private fun encodeAchievements(list: List<AchievementProgress>): String {
-        // id:level:progress|...
-        return list.joinToString("|") { "${it.id}:${it.level}:${it.progress}" }
-    }
-
-    private fun decodeAchievements(s: String, list: MutableList<AchievementProgress>) {
-        val parts = s.split("|")
-        for (part in parts) {
-            val f = part.split(":")
-            if (f.size < 3) continue
-            val id = f[0]
-            val a = list.find { it.id == id } ?: continue
-            a.level = f[1].toIntOrNull()?.coerceIn(0, 5) ?: a.level
-            a.progress = f[2].toIntOrNull() ?: a.progress
         }
     }
 

@@ -203,10 +203,22 @@ private fun androidx.compose.foundation.layout.ColumnScope.BooksTab(state: GameS
 }
 
 @Composable
-fun AchievementsPanel(state: GameState, onClaim: (String) -> Unit, onClose: () -> Unit) {
+fun AchievementsPanel(
+    state: GameState,
+    onClaim: (String) -> Unit,
+    onOpenCollection: () -> Unit = {},
+    onClose: () -> Unit
+) {
     state.uiTick
     PanelScaffold("ACHIEVEMENTS", onClose) {
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PixelText("BADGES ${AchievementLogic.earnedBadgeCount(state)}/${AchievementLogic.totalBadges()}", 8.sp, DinoUi.Dim)
+                    Spacer(Modifier.weight(1f))
+                    PixelButton("COLLECTION", onOpenCollection, size = 8.sp)
+                }
+            }
             items(ACHIEVEMENTS, key = { it.id }) { def ->
                 val p = state.achievementProgress(def.id) ?: AchievementProgress(def.id)
                 val maxed = p.isMaxed(def)
