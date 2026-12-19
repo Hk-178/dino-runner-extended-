@@ -64,14 +64,17 @@ object Balance {
     const val DINO_DUCK_W = 92f
     const val DAY_NIGHT_PERIOD = 700
 
-    // Items (M2, defined now for schema stability)
+    // Items (M2)
     const val INVINCIBILITY_PRICE = 40
     const val INVINCIBILITY_DURATION_MS = 5000f
     const val INVINCIBILITY_WARN_MS = 1000f
+    const val INVINCIBILITY_RAM_COIN = 2
+
     const val NITRO_DURATION_MS = 4000f
     const val NITRO_SPEED_MULT = 1.5f
     const val NITRO_SCORE_MULT = 2f
     const val NITRO_EASE_OUT_MS = 800f
+    const val NITRO_PICKUP_CHANCE = 0.10f // rarer than shield within powerup picks
 
     // Skills (M3)
     const val ARROW_COOLDOWN_MS = 5000f
@@ -79,6 +82,16 @@ object Balance {
     const val ARROW_VOLLEY_L1 = 3
     const val ARROW_VOLLEY_L3 = 5
     const val ARROW_VOLLEY_L5 = 8
+    const val ARROW_FLASH_MS = 300f
+
+    // Enemies
+    const val RAPTOR_SCORE = 300
+    const val BAT_SCORE = 600
+    const val BOULDER_SCORE = 900
+    const val HAWK_SCORE = 1500
+    const val ENEMY_WARN_MS = 600f
+    const val ENEMY_KILL_COIN = 3
+    const val HAWK_DIVE_SPEED = 520f
 
     // Books (M3)
     const val BOOK_PRICE = 120
@@ -87,6 +100,18 @@ object Balance {
 
     // Achievement level rewards
     val ACHIEVEMENT_REWARDS = listOf(25, 50, 100, 200, 400)
+
+    // Leveled achievement targets (5 levels each)
+    val ACH_RUNNER = listOf(300, 700, 1200, 2000, 3500)          // best score in one run
+    val ACH_MARATHON = listOf(2000, 6000, 15000, 30000, 60000)    // lifetime distance
+    val ACH_COLLECTOR = listOf(50, 150, 400, 900, 1800)           // lifetime coins
+    val ACH_BIRD_DODGER = listOf(10, 30, 70, 150, 300)            // lifetime birds dodged
+    val ACH_MONSTER_HUNTER = listOf(5, 15, 40, 90, 180)           // enemies killed
+    val ACH_UNSTOPPABLE = listOf(1, 5, 15, 35, 70)                // invincibility uses
+    val ACH_SPEED_DEMON = listOf(1, 5, 15, 35, 70)                // nitro uses
+    val ACH_ARCHER = listOf(5, 20, 60, 140, 300)                  // arrows fired
+    val ACH_SCHOLAR = listOf(1, 2, 4, 7, 10)                      // books studied
+    val ACH_SKILL_MASTER = listOf(1, 2, 3, 4, 5)                  // skill levels total
 
     fun isDifficultyUnlocked(d: Difficulty, bestNormal: Int, bestHard: Int): Boolean = when (d) {
         Difficulty.CHILL, Difficulty.NORMAL -> true

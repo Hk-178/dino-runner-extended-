@@ -13,6 +13,15 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import com.example.dinorunner.game.pixelFrame
+import com.example.dinorunner.game.PixelText
+import com.example.dinorunner.game.PixelButton
+import com.example.dinorunner.game.SKINS
+import com.example.dinorunner.game.EnemyType
+import com.example.dinorunner.game.Enemy
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,6 +45,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -111,7 +121,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Overlay { NONE, PAUSE, SETTINGS, SHOP, ACHIEVEMENTS, SPRITES }
+private enum class Overlay { NONE, PAUSE, SETTINGS, SHOP, ACHIEVEMENTS }
 
 @Composable
 fun DinoRunnerApp(
@@ -124,6 +134,7 @@ fun DinoRunnerApp(
     val scope = rememberCoroutineScope()
     var frameTick by remember { mutableLongStateOf(0L) }
     var overlay by remember { mutableStateOf(Overlay.NONE) }
+    var debugOpen by remember { mutableStateOf(false) }
 
     // Display cutout (notch) insets. Read reactively so rotation updates them live.
     val density = LocalDensity.current
@@ -252,7 +263,9 @@ fun DinoRunnerApp(
                         onJumpPressed = { engine.onJumpPressed(state) },
                         onJumpReleased = { engine.onJumpReleased(state) },
                         onDuckPressed = { engine.onDuckPressed(state) },
-                        onDuckReleased = { engine.onDuckReleased(state) }
+                        onDuckReleased = { engine.onDuckReleased(state) },
+                        onInvincibility = { engine.activateInvincibility(state) },
+                        onSkill = { engine.useArrowSkill(state) }
                     )
                 }
             }
@@ -286,7 +299,8 @@ fun DinoRunnerApp(
                         },
                         onShop = { overlay = Overlay.SHOP },
                         onAchievements = { overlay = Overlay.ACHIEVEMENTS },
-                        onSettings = { overlay = Overlay.SETTINGS }
+                        onSettings = { overlay = Overlay.SETTINGS },
+                        onDebug = { debugOpen = !debugOpen }
                     )
                     GamePhase.GAME_OVER -> GameOverOverlay(
                         score = state.score,
@@ -329,29 +343,72 @@ fun DinoRunnerApp(
                         state.settings = newSettings
                         saveNow()
                     },
-                    onOpenSprites = { overlay = Overlay.SPRITES },
                     onClose = { closePanel() }
                 )
-                Overlay.SPRITES -> SpriteGalleryPanel(onClose = { overlay = Overlay.SETTINGS })
-                Overlay.SHOP -> ShopPanel(
-                    state = state,
-                    onBuy = { skin ->
-                        engine.buySkin(state, skin)
-                        state.requestRedraw()
-                        saveNow()
-                    },
-                    onClose = { closePanel() }
-                )
+                Overlay.SHOP -> {
+                    engine.ensureShopBooks(state)
+                    ShopPanel(
+                        state = state,
+                        onBuySkin = { skin ->
+                            engine.buySkin(state, skin)
+                            state.requestRedraw()
+                            saveNow()
+                        },
+                        onBuyInvincibility = {
+                            engine.buyInvincibility(state)
+                            state.requestRedraw()
+                            saveNow()
+                        },
+                        onBuyBook = { book ->
+                            engine.buyBook(state, book)
+                            state.requestRedraw()
+                            saveNow()
+                        },
+                        onClose = { closePanel() }
+                    )
+                }
                 Overlay.ACHIEVEMENTS -> AchievementsPanel(
                     state = state,
                     onClaim = { id ->
-                        engine.claimMission(state, id)
+                        engine.claimAchievement(state, id)
                         state.requestRedraw()
                         saveNow()
                     },
                     onClose = { closePanel() }
                 )
                 Overlay.NONE -> {}
+            }
+        }
+
+        if (debugOpen) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.displayCutout)
+                    .padding(top = 8.dp)
+                    .pixelFrame(DinoUi.Paper.copy(alpha = 0.95f), DinoUi.Ink, 2.dp)
+                    .padding(10.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PixelText("DEBUG", 8.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PixelButton("+500", { state.coinsBank += 500; state.uiTick++; saveNow() }, size = 7.sp, minWidth = 56.dp)
+                        PixelButton("UNLOCK", {
+                            for (s in SKINS) state.ownedSkins.add(s.id)
+                            state.invincibilityCount += 5
+                            state.arrowSkill()?.let { it.learned = true; if (it.level < 5) it.level = 5 }
+                            state.totalSkillLevels = 5
+                            state.uiTick++; saveNow()
+                        }, size = 7.sp, minWidth = 70.dp)
+                        PixelButton("CLOSE", { debugOpen = false }, size = 7.sp, minWidth = 56.dp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PixelButton("RAPTOR", { state.enemies.add(Enemy(EnemyType.RAPTOR, state.world.width + 60f, state.groundTop()-64f,72f,64f)); state.requestRedraw() }, size = 6.sp, minWidth = 60.dp)
+                        PixelButton("BAT", { val y=state.groundTop()-110f; state.enemies.add(Enemy(EnemyType.BONE_BAT, state.world.width + 60f, y,56f,36f, baseY=y)); state.requestRedraw() }, size = 6.sp, minWidth = 50.dp)
+                        PixelButton("ROCK", { state.enemies.add(Enemy(EnemyType.BOULDER, state.world.width + 60f, state.groundTop()-58f,58f,58f)); state.requestRedraw() }, size = 6.sp, minWidth = 50.dp)
+                        PixelButton("HAWK", { state.enemies.add(Enemy(EnemyType.SKY_HAWK, state.world.width + 120f, 40f,64f,40f)); state.requestRedraw() }, size = 6.sp, minWidth = 50.dp)
+                    }
+                }
             }
         }
     }

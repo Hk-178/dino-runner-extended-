@@ -299,12 +299,83 @@ fun ControlButtons(
     onJumpPressed: () -> Unit,
     onJumpReleased: () -> Unit,
     onDuckPressed: () -> Unit,
-    onDuckReleased: () -> Unit
+    onDuckReleased: () -> Unit,
+    onInvincibility: (() -> Unit)? = null,
+    onSkill: (() -> Unit)? = null
 ) {
     val base = 76.dp * state.settings.buttonScale
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp * state.settings.buttonScale)) {
-        HoldButton(PixelIconKind.UP, base, onJumpPressed, onJumpReleased)
-        HoldButton(PixelIconKind.DOWN, base, onDuckPressed, onDuckReleased)
+    val small = base * 0.68f
+    val skill = state.arrowSkill()
+    val showSkill = onSkill != null && skill != null && skill.learned
+    val showInv = onInvincibility != null && (state.invincibilityCount > 0 || state.invincibilityMs > 0f)
+    val align = if (state.settings.leftHanded) Alignment.Start else Alignment.End
+    Column(horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (showInv || showSkill) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (showSkill) {
+                    SkillButton(state, small) { onSkill() }
+                }
+                if (showInv) {
+                    InvButton(state, small) { if (onInvincibility != null) onInvincibility() }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp * state.settings.buttonScale)) {
+            HoldButton(PixelIconKind.UP, base, onJumpPressed, onJumpReleased)
+            HoldButton(PixelIconKind.DOWN, base, onDuckPressed, onDuckReleased)
+        }
+    }
+}
+
+@Composable
+private fun InvButton(state: GameState, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+    val active = state.invincibilityMs > 0f
+    Box(
+        modifier = Modifier
+            .size(size)
+            .pixelFrame(if (active) DinoUi.Ink.copy(alpha = 0.85f) else DinoUi.Paper.copy(alpha = 0.7f), DinoUi.Ink.copy(alpha = 0.85f), 3.dp)
+            .then(if (!active && state.invincibilityCount > 0) Modifier.clickable { onClick() } else Modifier),
+        contentAlignment = Alignment.Center
+    ) {
+        if (active) {
+            val sec = (state.invincibilityMs / 1000f).toInt() + 1
+            PixelText("${sec}s", 8.sp, DinoUi.Paper)
+        } else {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                PixelText("INV", 7.sp)
+                PixelText("x${state.invincibilityCount}", 7.sp, DinoUi.Dim)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SkillButton(state: GameState, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+    val cd = state.arrowCooldownMs
+    val maxCd = state.arrowCooldownMax().coerceAtLeast(1f)
+    val ready = cd <= 0f
+    Box(
+        modifier = Modifier
+            .size(size)
+            .pixelFrame(DinoUi.Paper.copy(alpha = 0.7f), DinoUi.Ink.copy(alpha = 0.85f), 3.dp)
+            .then(if (ready) Modifier.clickable { onClick() } else Modifier),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            PixelText("ARW", 7.sp, if (ready) DinoUi.Ink else DinoUi.Dim)
+            PixelText("L${state.arrowSkill()?.level ?: 0}", 6.sp, DinoUi.Dim)
+        }
+        if (!ready) {
+            val frac = (cd / maxCd).coerceIn(0f, 1f)
+            androidx.compose.foundation.Canvas(Modifier.matchParentSize().padding(4.dp)) {
+                drawArc(
+                    color = DinoUi.Ink.copy(alpha = 0.35f),
+                    startAngle = -90f,
+                    sweepAngle = 360f * frac,
+                    useCenter = true
+                )
+            }
+        }
     }
 }
 

@@ -1,7 +1,4 @@
-DinoRunner v1.2
-Build date: 2026-12-19
-APK: DinoRunner-v1.2.apk
-Size: 1.4M
-SHA-256: 8c06554b9f9c12dd0865ab62bb44f7fe1152b354206381542048851ba81208b0
-
-Signed release APK (minified + resource-shrunk).
+DinoRunner v1.3 (versionCode 4)
+Build: release (signed, minified) + debug
+Date: 2026-03-13
+Notes: Difficulty modes, invincibility item, nitro pickup, enemies, Arrow From God skill, magic books, leveled achievements. No adb install performed in this environment.

@@ -127,13 +127,14 @@ class GameEngine(
     }
 
     fun update(state: GameState, dtSec: Float) {
-        // dtSec is fixed (1/60)
+        // dtSec is clamped variable timestep (display refresh rate)
         if (state.phase != GamePhase.RUNNING) {
             // still update particles/shake fade for polish on game over
             updateParticles(state, dtSec)
             if (state.shakeMs > 0f) state.shakeMs -= dtSec * 1000f
             if (state.flashMs > 0f) state.flashMs -= dtSec * 1000f
             if (state.milestoneBlinkMs > 0f) state.milestoneBlinkMs -= dtSec * 1000f
+            if (state.toastMs > 0f) state.toastMs -= dtSec * 1000f
             updateDayNight(state, dtSec)
             return
         }
@@ -143,10 +144,13 @@ class GameEngine(
         updateWorldScroll(state, dtSec, speed)
         updateSpawns(state, dtSec, speed)
         updateObstacles(state, dtSec, speed)
+        updateEnemies(state, dtSec, speed)
+        updateArrows(state, dtSec)
         updateCoins(state, dtSec, speed)
         updatePowerUps(state, dtSec, speed)
         updateParticles(state, dtSec)
         updateActivePowers(state, dtSec)
+        updateTimedEffects(state, dtSec)
         updateScore(state, dtSec, speed)
         updateDayNight(state, dtSec)
         checkCollisions(state)
@@ -154,6 +158,7 @@ class GameEngine(
         if (state.shakeMs > 0f) state.shakeMs -= dtSec * 1000f
         if (state.flashMs > 0f) state.flashMs -= dtSec * 1000f
         if (state.milestoneBlinkMs > 0f) state.milestoneBlinkMs -= dtSec * 1000f
+        if (state.toastMs > 0f) state.toastMs -= dtSec * 1000f
     }
 
     private fun updateDino(state: GameState, dt: Float) {
@@ -385,6 +390,161 @@ class GameEngine(
         }
     }
 
+    private fun updateEnemies(state: GameState, dt: Float, speed: Float) {
+        // spawn
+        state.enemySpawnCooldown -= dt * 1000f
+        if (state.enemySpawnCooldown <= 0f && state.score >= Balance.RAPTOR_SCORE) {
+            spawnEnemy(state)
+            val base = when (state.settings.difficulty) {
+                Balance.Difficulty.CHILL -> 4200f
+                Balance.Difficulty.NORMAL -> 3200f
+                Balance.Difficulty.HARD -> 2400f
+                Balance.Difficulty.INSANE -> 1800f
+            }
+            state.enemySpawnCooldown = base + Random.nextFloat() * 1800f
+        }
+        if (state.enemyWarnMs > 0f) state.enemyWarnMs = max(0f, state.enemyWarnMs - dt * 1000f)
+
+        val ground = state.groundTop()
+        val it = state.enemies.iterator()
+        while (it.hasNext()) {
+            val e = it.next()
+            e.ageMs += dt * 1000f
+            e.frameMs += dt * 1000f
+            if (e.frameMs > 160f) { e.frameMs = 0f; e.frame = 1 - e.frame }
+            val moveSpeed = when (e.type) {
+                EnemyType.RAPTOR -> (speed + speed * 0.40f)
+                EnemyType.BONE_BAT -> (speed * 1.05f)
+                EnemyType.BOULDER -> (speed + 260f)
+                EnemyType.SKY_HAWK -> (speed * 0.8f + 120f)
+            }
+            when (e.type) {
+                EnemyType.RAPTOR -> e.x -= moveSpeed * dt
+                EnemyType.BONE_BAT -> {
+                    e.x -= moveSpeed * dt
+                    e.y = e.baseY + kotlin.math.sin(e.ageMs * 0.006f).toFloat() * 42f
+                }
+                EnemyType.BOULDER -> e.x -= moveSpeed * dt
+                EnemyType.SKY_HAWK -> {
+                    e.x -= moveSpeed * dt
+                    e.y += Balance.HAWK_DIVE_SPEED * dt * 0.45f
+                    if (e.y > ground - e.h) e.y = ground - e.h
+                }
+            }
+            // edge warning for fast enemies approaching from right
+            val isFast = e.type == EnemyType.RAPTOR || e.type == EnemyType.BOULDER || e.type == EnemyType.SKY_HAWK
+            if (isFast && e.x > state.world.width && e.x < state.world.width + moveSpeed * 0.55f) {
+                state.enemyWarnMs = 500f
+                state.enemyWarnType = e.type
+            }
+            if (e.x + e.w < -120f || !e.alive) it.remove()
+        }
+    }
+
+    private fun spawnEnemy(state: GameState) {
+        val w = state.world.width
+        val ground = state.groundTop()
+        val score = state.score
+        val candidates = mutableListOf<EnemyType>()
+        if (score >= Balance.RAPTOR_SCORE) candidates.add(EnemyType.RAPTOR)
+        if (score >= Balance.BAT_SCORE) candidates.add(EnemyType.BONE_BAT)
+        if (score >= Balance.BOULDER_SCORE) candidates.add(EnemyType.BOULDER)
+        if (score >= Balance.HAWK_SCORE) candidates.add(EnemyType.SKY_HAWK)
+        if (candidates.isEmpty()) return
+        val type = candidates[Random.nextInt(candidates.size)]
+        val e = when (type) {
+            EnemyType.RAPTOR -> Enemy(type, w + 80f, ground - 64f, 72f, 64f)
+            EnemyType.BONE_BAT -> {
+                val y = ground - 110f
+                Enemy(type, w + 80f, y, 56f, 36f, baseY = y)
+            }
+            EnemyType.BOULDER -> Enemy(type, w + 80f, ground - 58f, 58f, 58f)
+            EnemyType.SKY_HAWK -> Enemy(type, w + 120f, 40f, 64f, 40f)
+        }
+        // simple fairness: don't spawn if last obstacle/enemy too close
+        val tooClose = state.obstacles.any { kotlin.math.abs(it.x - e.x) < minGap(state) * 0.7f } ||
+                state.enemies.any { kotlin.math.abs(it.x - e.x) < minGap(state) * 0.6f }
+        if (!tooClose) state.enemies.add(e)
+    }
+
+    private fun updateArrows(state: GameState, dt: Float) {
+        if (state.arrowFlashMs > 0f) state.arrowFlashMs = max(0f, state.arrowFlashMs - dt * 1000f)
+        if (state.arrowCooldownMs > 0f) state.arrowCooldownMs = max(0f, state.arrowCooldownMs - dt * 1000f)
+        val it = state.arrows.iterator()
+        while (it.hasNext()) {
+            val a = it.next()
+            if (a.hit) {
+                a.hitMs -= dt * 1000f
+                if (a.hitMs <= 0f) it.remove()
+                continue
+            }
+            a.y += a.vy * dt
+            // hit enemies
+            val eIt = state.enemies.iterator()
+            var pierced = false
+            while (eIt.hasNext()) {
+                val e = eIt.next()
+                if (!e.alive) continue
+                if (a.x >= e.x && a.x <= e.x + e.w && a.y >= e.y && a.y <= e.y + e.h) {
+                    e.alive = false
+                    eIt.remove()
+                    state.totalEnemiesKilled++
+                    val coins = Balance.ENEMY_KILL_COIN
+                    state.coinsBank += coins
+                    state.coinsRun += coins
+                    updateAchievement(state, "monster_hunter", state.totalEnemiesKilled)
+                    spawnHitBurst(state, e.x + e.w / 2f, e.y + e.h / 2f)
+                    if (state.arrowPierces()) {
+                        pierced = true
+                        continue
+                    } else {
+                        a.hit = true; a.hitMs = 120f
+                        break
+                    }
+                }
+            }
+            if (a.hit) continue
+            // pierce can also destroy obstacles at level 5
+            if (state.arrowPierces()) {
+                val oIt = state.obstacles.iterator()
+                while (oIt.hasNext()) {
+                    val o = oIt.next()
+                    if (a.x >= o.x && a.x <= o.x + o.width && a.y >= o.y && a.y <= o.y + o.height) {
+                        oIt.remove()
+                        spawnHitBurst(state, o.x + o.width / 2f, o.y + o.height / 2f)
+                        a.hit = true; a.hitMs = 100f
+                        break
+                    }
+                }
+            }
+            if (a.y > state.world.height + 50f) it.remove()
+        }
+    }
+
+    fun useArrowSkill(state: GameState) {
+        if (state.phase != GamePhase.RUNNING) return
+        val skill = state.arrowSkill() ?: return
+        if (!skill.learned) return
+        if (state.arrowCooldownMs > 0f) return
+        val targets = mutableListOf<Float>()
+        for (e in state.enemies) if (e.alive && e.x < state.world.width && e.x + e.w > 0f) targets.add(e.x + e.w / 2f)
+        // also target birds? "including birds if they hit" - use obstacle birds
+        for (o in state.obstacles) if (o.type.name.startsWith("BIRD") && o.x < state.world.width && o.x + o.width > 0f) targets.add(o.x + o.width / 2f)
+        if (targets.isEmpty()) return
+        val count = state.arrowVolleyCount()
+        state.arrowCooldownMs = state.arrowCooldownMax()
+        state.arrowFlashMs = Balance.ARROW_FLASH_MS
+        state.totalArrowsFired += count
+        updateAchievement(state, "archer", state.totalArrowsFired)
+        // spawn arrows across targets (spread)
+        for (i in 0 until count) {
+            val tx = targets[i % targets.size] + (Random.nextFloat() - 0.5f) * 60f
+            state.arrows.add(ArrowShot(x = tx, y = -40f - i * 30f, vy = 1500f + Random.nextFloat() * 200f))
+        }
+        audio.powerUp(state.settings.soundEnabled)
+        haptic(state)
+    }
+
     private fun updateActivePowers(state: GameState, dt: Float) {
         val it = state.activePowers.iterator()
         while (it.hasNext()) {
@@ -396,9 +556,37 @@ class GameEngine(
         }
     }
 
+    private fun updateTimedEffects(state: GameState, dt: Float) {
+        if (state.invincibilityMs > 0f) {
+            state.invincibilityMs = max(0f, state.invincibilityMs - dt * 1000f)
+        }
+        if (state.nitroMs > 0f) {
+            state.nitroMs -= dt * 1000f
+            if (state.nitroMs <= 0f) {
+                state.nitroMs = 0f
+                state.nitroEaseMs = Balance.NITRO_EASE_OUT_MS
+            }
+        } else if (state.nitroEaseMs > 0f) {
+            state.nitroEaseMs = max(0f, state.nitroEaseMs - dt * 1000f)
+        }
+    }
+
+    fun activateInvincibility(state: GameState) {
+        if (state.phase != GamePhase.RUNNING) return
+        if (state.invincibilityMs > 0f) return
+        if (state.invincibilityCount <= 0) return
+        state.invincibilityCount--
+        state.invincibilityMs = Balance.INVINCIBILITY_DURATION_MS
+        state.totalInvincibilityUses++
+        updateAchievement(state, "unstoppable", state.totalInvincibilityUses)
+        audio.powerUp(state.settings.soundEnabled)
+        haptic(state)
+    }
+
     private fun updateScore(state: GameState, dt: Float, speed: Float) {
         state.distanceRun += speed * dt / 10f
-        state.scoreAccum += speed * dt * 0.04f
+        state.totalDistance += (speed * dt / 10f).toInt()
+        state.scoreAccum += speed * dt * 0.04f * state.scoreMultiplier()
         val newScore = state.scoreAccum.toInt()
         if (newScore > state.score) {
             val old = state.score
@@ -410,10 +598,12 @@ class GameEngine(
             // speed ramp
             val t = state.tuning()
             state.speed = min(t.maxSpeed, t.startSpeed + state.score * t.speedGainPerPoint)
-            // missions
+            // missions / achievements
             updateMission(state, "run500", state.score)
             updateMission(state, "score1000", state.score)
+            updateAchievement(state, "runner", state.score)
         }
+        updateAchievement(state, "marathon", state.totalDistance)
     }
 
     private fun updateDayNight(state: GameState, dt: Float) {
@@ -443,6 +633,7 @@ class GameEngine(
                 state.coinsBank += scaled
                 state.totalCoinsCollected += scaled
                 updateMission(state, "coins50", state.totalCoinsCollected)
+                updateAchievement(state, "collector", state.totalCoinsCollected)
                 spawnSparkle(state, c.x, c.y, 0xFFFFD54F)
                 audio.coin(state.settings.soundEnabled)
             }
@@ -466,6 +657,16 @@ class GameEngine(
         while (oit.hasNext()) {
             val o = oit.next()
             if (overlaps(dRect, o.hitbox())) {
+                if (state.invincibilityMs > 0f || state.nitroMs > 0f) {
+                    // ram kill / nitro destroys obstacles
+                    oit.remove()
+                    state.flashMs = 120f
+                    state.shakeMs = 120f
+                    state.shakeMag = 4f
+                    spawnHitBurst(state, o.x + o.width / 2f, o.y + o.height / 2f)
+                    audio.hit(state.settings.soundEnabled)
+                    continue
+                }
                 if (state.hasPower(PowerUpType.SHIELD)) {
                     // consume shield
                     state.activePowers.removeAll { it.type == PowerUpType.SHIELD }
@@ -474,6 +675,41 @@ class GameEngine(
                     state.shakeMs = 200f
                     state.shakeMag = 6f
                     spawnHitBurst(state, o.x + o.width / 2f, o.y + o.height / 2f)
+                    audio.hit(state.settings.soundEnabled)
+                } else {
+                    killDino(state)
+                }
+                return
+            }
+        }
+
+        // enemies (nitro does NOT protect against enemies per spec)
+        val eit = state.enemies.iterator()
+        while (eit.hasNext()) {
+            val e = eit.next()
+            if (!e.alive) { eit.remove(); continue }
+            if (overlaps(dRect, e.hitbox())) {
+                if (state.invincibilityMs > 0f) {
+                    eit.remove()
+                    state.flashMs = 140f
+                    state.shakeMs = 140f
+                    state.shakeMag = 5f
+                    spawnHitBurst(state, e.x + e.w / 2f, e.y + e.h / 2f)
+                    state.totalEnemiesKilled++
+                    val coins = Balance.ENEMY_KILL_COIN
+                    state.coinsBank += coins
+                    state.coinsRun += coins
+                    updateAchievement(state, "monster_hunter", state.totalEnemiesKilled)
+                    audio.hit(state.settings.soundEnabled)
+                    continue
+                }
+                if (state.hasPower(PowerUpType.SHIELD)) {
+                    state.activePowers.removeAll { it.type == PowerUpType.SHIELD }
+                    eit.remove()
+                    state.flashMs = 200f
+                    state.shakeMs = 200f
+                    state.shakeMag = 6f
+                    spawnHitBurst(state, e.x + e.w / 2f, e.y + e.h / 2f)
                     audio.hit(state.settings.soundEnabled)
                 } else {
                     killDino(state)
@@ -502,17 +738,36 @@ class GameEngine(
                 state.activePowers.removeAll { it.type == PowerUpType.MAGNET }
                 state.activePowers.add(ActivePower(type, 8000f))
             }
+            PowerUpType.NITRO -> {
+                state.nitroMs = Balance.NITRO_DURATION_MS
+                state.nitroEaseMs = 0f
+                state.totalNitroUses++
+                updateAchievement(state, "speed_demon", state.totalNitroUses)
+                showToast(state, "NITRO!")
+            }
         }
     }
 
     private fun killDino(state: GameState) {
-        state.dino.dead = true
         state.phase = GamePhase.GAME_OVER
-        state.shakeMs = 350f
+        state.dino.dead = true
+        state.dino.ducking = false
+        state.dino.height = DINO_H
+        state.dino.width = DINO_W
+        state.dino.y = state.groundTop() - state.dino.height
+        state.shakeMs = 280f
         state.shakeMag = 10f
-        state.flashMs = 150f
+        state.flashMs = 180f
         spawnHitBurst(state, state.dino.x + state.dino.width / 2f, state.dino.y + state.dino.height / 2f)
         audio.hit(state.settings.soundEnabled)
+        haptic(state)
+
+        // update missions / achievements
+        updateMission(state, "birds20", state.totalBirdsDodged)
+        updateAchievement(state, "bird_dodger", state.totalBirdsDodged)
+        updateAchievement(state, "collector", state.totalCoinsCollected)
+        updateAchievement(state, "marathon", state.totalDistance)
+
         val diff = state.settings.difficulty
         val prevBest = state.bestByDifficulty[diff] ?: 0
         if (state.score > prevBest) {
@@ -520,24 +775,107 @@ class GameEngine(
         }
         val globalBest = state.bestByDifficulty.values.maxOrNull() ?: 0
         if (globalBest > state.highScore) state.highScore = globalBest
+        studyBooksOnRunEnd(state)
         onSave(state)
     }
 
     private fun updateMission(state: GameState, id: String, value: Int) {
         val m = state.missions.find { it.id == id } ?: return
         if (m.completed) return
-        m.progress = max(m.progress, value)
-        if (m.progress >= m.target) {
-            m.completed = true
+        if (value > m.progress) m.progress = value
+        if (m.progress >= m.target) m.completed = true
+    }
+
+    private fun showToast(state: GameState, text: String) {
+        state.toastText = text
+        state.toastMs = 1800f
+    }
+
+    private fun updateAchievement(state: GameState, id: String, value: Int) {
+        val def = state.achievementDef(id) ?: return
+        val p = state.achievementProgress(id) ?: return
+        if (p.progress < value) p.progress = value
+        if (p.canClaim(def)) {
+            showToast(state, "ACHIEVEMENT: ${def.title.uppercase()} LV${p.level + 1}")
         }
     }
 
-    fun claimMission(state: GameState, id: String) {
-        val m = state.missions.find { it.id == id } ?: return
-        if (m.completed && !m.claimed) {
-            m.claimed = true
-            state.coinsBank += m.reward
+    fun claimAchievement(state: GameState, id: String) {
+        val def = state.achievementDef(id) ?: return
+        val p = state.achievementProgress(id) ?: return
+        if (p.canClaim(def)) {
+            val reward = p.rewardForLevel(p.level)
+            p.level++
+            state.coinsBank += reward
+            state.uiTick++
             onSave(state)
+        }
+    }
+
+    fun buyInvincibility(state: GameState): Boolean {
+        if (state.coinsBank >= Balance.INVINCIBILITY_PRICE) {
+            state.coinsBank -= Balance.INVINCIBILITY_PRICE
+            state.invincibilityCount++
+            state.uiTick++
+            onSave(state)
+            return true
+        }
+        return false
+    }
+
+    fun ensureShopBooks(state: GameState) {
+        if (state.shopBooks.isEmpty()) {
+            state.shopBooks = generateShopBooks(System.currentTimeMillis())
+        }
+    }
+
+    fun buyBook(state: GameState, offer: BookOffer): Boolean {
+        if (state.coinsBank < offer.price) return false
+        if (state.library.any { it.id == offer.id }) return false
+        state.coinsBank -= offer.price
+        state.library.add(OwnedBook(id = offer.id, name = offer.name, skillId = offer.skillId, requiredRuns = Balance.BOOK_STUDY_RUNS))
+        state.shopBooks.removeAll { it.id == offer.id }
+        state.uiTick++
+        onSave(state)
+        return true
+    }
+
+    fun studyBooksOnRunEnd(state: GameState) {
+        var changed = false
+        for (b in state.library) {
+            if (b.studied) continue
+            b.runsStudied++
+            if (b.runsStudied >= b.requiredRuns) {
+                b.studied = true
+                revealBook(state, b)
+                changed = true
+            }
+        }
+        // refresh shop offers after each run
+        state.shopBooks = generateShopBooks(System.currentTimeMillis())
+        if (changed) state.uiTick++
+    }
+
+    private fun revealBook(state: GameState, b: OwnedBook) {
+        b.revealed = true
+        val skill = state.arrowSkill()
+        if (skill != null) {
+            if (!skill.learned) {
+                skill.learned = true
+                skill.level = 1
+                showToast(state, "LEARNED: ARROW FROM GOD!")
+            } else if (skill.level < 5) {
+                skill.level++
+                showToast(state, "ARROW LEVEL ${skill.level}!")
+            } else {
+                val bonus = 120
+                state.coinsBank += bonus
+                showToast(state, "MASTERED! +$bonus COINS")
+            }
+            state.totalBooksStudied++
+            state.totalSkillLevels = (state.arrowSkill()?.level ?: 0)
+            updateAchievement(state, "scholar", state.totalBooksStudied)
+            updateAchievement(state, "skill_master", state.totalSkillLevels)
         }
     }
 
@@ -567,6 +905,7 @@ fun powerColor(type: PowerUpType): Long = when (type) {
     PowerUpType.SLOW_MO -> 0xFFBA68C8
     PowerUpType.DOUBLE_JUMP -> 0xFF81C784
     PowerUpType.MAGNET -> 0xFFFFD54F
+    PowerUpType.NITRO -> 0xFFFF7043
 }
 
 fun powerLabel(type: PowerUpType): String = when (type) {
@@ -574,4 +913,5 @@ fun powerLabel(type: PowerUpType): String = when (type) {
     PowerUpType.SLOW_MO -> "SLOW"
     PowerUpType.DOUBLE_JUMP -> "2x JUMP"
     PowerUpType.MAGNET -> "MAGNET"
+    PowerUpType.NITRO -> "NITRO"
 }

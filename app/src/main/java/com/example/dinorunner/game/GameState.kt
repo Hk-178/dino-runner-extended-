@@ -29,7 +29,7 @@ enum class GamePhase { READY, RUNNING, PAUSED, GAME_OVER }
 
 enum class ObstacleType { SMALL_CACTUS, LARGE_CACTUS, CACTUS_CLUSTER, BIRD_LOW, BIRD_MID, BIRD_HIGH }
 
-enum class PowerUpType { SHIELD, SLOW_MO, DOUBLE_JUMP, MAGNET }
+enum class PowerUpType { SHIELD, SLOW_MO, DOUBLE_JUMP, MAGNET, NITRO }
 
 data class Dino(
     var x: Float = DINO_X,
@@ -96,6 +96,62 @@ data class ActivePower(
     var remainingMs: Float // -1 for shield (until hit)
 )
 
+enum class EnemyType { RAPTOR, BONE_BAT, BOULDER, SKY_HAWK }
+
+data class Enemy(
+    val type: EnemyType,
+    var x: Float,
+    var y: Float,
+    var w: Float,
+    var h: Float,
+    var vx: Float = 0f,
+    var vy: Float = 0f,
+    var hp: Int = 1,
+    var alive: Boolean = true,
+    var frame: Int = 0,
+    var frameMs: Float = 0f,
+    var ageMs: Float = 0f,
+    var baseY: Float = 0f,
+    var warned: Boolean = false
+) {
+    fun hitbox(): Rect {
+        val pad = 6f
+        return Rect(x + pad, y + pad, x + w - pad, y + h - pad)
+    }
+}
+
+data class ArrowShot(
+    var x: Float,
+    var y: Float,
+    var vy: Float = 1400f,
+    var alive: Boolean = true,
+    var hit: Boolean = false,
+    var hitMs: Float = 0f
+)
+
+data class BookOffer(
+    val id: String,
+    val name: String,
+    val price: Int = Balance.BOOK_PRICE,
+    val skillId: String = "arrow_from_god"
+)
+
+data class OwnedBook(
+    val id: String,
+    val name: String,
+    val skillId: String = "arrow_from_god",
+    var runsStudied: Int = 0,
+    var requiredRuns: Int = Balance.BOOK_STUDY_RUNS,
+    var studied: Boolean = false,
+    var revealed: Boolean = false
+)
+
+data class SkillState(
+    val id: String,
+    var learned: Boolean = false,
+    var level: Int = 0
+)
+
 data class Mission(
     val id: String,
     val title: String,
@@ -106,6 +162,24 @@ data class Mission(
     var claimed: Boolean = false,
     val reward: Int = 50
 )
+
+data class AchievementDef(
+    val id: String,
+    val title: String,
+    val description: String,
+    val targets: List<Int>
+)
+
+data class AchievementProgress(
+    val id: String,
+    var level: Int = 0,      // levels claimed (0-5)
+    var progress: Int = 0    // current stat value
+) {
+    fun isMaxed(def: AchievementDef): Boolean = level >= def.targets.size
+    fun currentTarget(def: AchievementDef): Int = if (isMaxed(def)) def.targets.last() else def.targets[level]
+    fun rewardForLevel(levelIndex: Int): Int = Balance.ACHIEVEMENT_REWARDS.getOrElse(levelIndex) { 400 }
+    fun canClaim(def: AchievementDef): Boolean = !isMaxed(def) && progress >= def.targets[level]
+}
 
 data class SkinDef(
     val id: String,
@@ -133,6 +207,42 @@ fun defaultMissions(): MutableList<Mission> = mutableListOf(
     Mission("birds20", "Bird Dodger", "Dodge 20 birds total", 20),
     Mission("score1000", "High Flyer", "Score 1000 in one game", 1000)
 )
+
+val ACHIEVEMENTS: List<AchievementDef> = listOf(
+    AchievementDef("runner", "Runner", "Best score in one run", Balance.ACH_RUNNER),
+    AchievementDef("marathon", "Marathon", "Lifetime distance", Balance.ACH_MARATHON),
+    AchievementDef("collector", "Collector", "Lifetime coins", Balance.ACH_COLLECTOR),
+    AchievementDef("bird_dodger", "Bird Dodger", "Birds dodged", Balance.ACH_BIRD_DODGER),
+    AchievementDef("monster_hunter", "Monster Hunter", "Enemies killed", Balance.ACH_MONSTER_HUNTER),
+    AchievementDef("unstoppable", "Unstoppable", "Invincibility uses", Balance.ACH_UNSTOPPABLE),
+    AchievementDef("speed_demon", "Speed Demon", "Nitro uses", Balance.ACH_SPEED_DEMON),
+    AchievementDef("archer", "Archer", "Arrows fired", Balance.ACH_ARCHER),
+    AchievementDef("scholar", "Scholar", "Books studied", Balance.ACH_SCHOLAR),
+    AchievementDef("skill_master", "Skill Master", "Skill levels", Balance.ACH_SKILL_MASTER)
+)
+
+fun defaultAchievements(): MutableList<AchievementProgress> = ACHIEVEMENTS.map { AchievementProgress(it.id) }.toMutableList()
+
+private val BOOK_PREFIX = listOf("Tome of", "Codex", "Grimoire of", "Scroll of", "Book of")
+private val BOOK_A = listOf("Vael", "Myth", "Ash", "Lum", "Zor", "Eld", "Nyx", "Or", "Qua", "Rav")
+private val BOOK_B = listOf("orun", "raxis", "en", "irael", "ath", "wyn", "ion", "ara", "ek", "oth")
+
+fun generateBookName(seed: Long, index: Int): String {
+    val r = kotlin.random.Random(seed + index * 1013L)
+    val pre = BOOK_PREFIX[r.nextInt(BOOK_PREFIX.size)]
+    val a = BOOK_A[r.nextInt(BOOK_A.size)]
+    val b = BOOK_B[r.nextInt(BOOK_B.size)]
+    val mid = if (r.nextBoolean()) "'" else ""
+    return "$pre $a$mid$b"
+}
+
+fun generateShopBooks(seed: Long): MutableList<BookOffer> {
+    val list = mutableListOf<BookOffer>()
+    for (i in 0 until Balance.BOOK_SHOP_SLOTS) {
+        list.add(BookOffer(id = "book_${seed}_$i", name = generateBookName(seed, i), skillId = "arrow_from_god"))
+    }
+    return list
+}
 
 data class GameSettings(
     val soundEnabled: Boolean = true,
@@ -197,12 +307,44 @@ class GameState {
     var milestoneBlinkMs: Float = 0f
 
     var missions: MutableList<Mission> = defaultMissions()
+    var achievements: MutableList<AchievementProgress> = defaultAchievements()
     var ownedSkins: MutableSet<String> = mutableSetOf("classic")
 
-    // stats for missions (lifetime within session persisted separately)
+    // inventory
+    var invincibilityCount: Int = 0
+
+    // in-run timed effects (ms remaining)
+    var invincibilityMs: Float = 0f
+    var nitroMs: Float = 0f
+    var nitroEaseMs: Float = 0f
+
+    // toast
+    var toastText: String = ""
+    var toastMs: Float = 0f
+
+    // M3 enemies/skills/books
+    val enemies = mutableListOf<Enemy>()
+    val arrows = mutableListOf<ArrowShot>()
+    var enemySpawnCooldown: Float = 2500f
+    var enemyWarnMs: Float = 0f
+    var enemyWarnType: EnemyType? = null
+    var arrowCooldownMs: Float = 0f
+    var arrowFlashMs: Float = 0f
+    val skills: MutableList<SkillState> = mutableListOf(SkillState("arrow_from_god"))
+    var shopBooks: MutableList<BookOffer> = mutableListOf()
+    var library: MutableList<OwnedBook> = mutableListOf()
+
+    // stats (lifetime)
     var birdsDodgedRun: Int = 0
     var totalBirdsDodged: Int = 0
     var totalCoinsCollected: Int = 0
+    var totalDistance: Int = 0
+    var totalEnemiesKilled: Int = 0
+    var totalInvincibilityUses: Int = 0
+    var totalNitroUses: Int = 0
+    var totalArrowsFired: Int = 0
+    var totalBooksStudied: Int = 0
+    var totalSkillLevels: Int = 0
 
     fun groundTop(): Float = world.groundY
 
@@ -245,6 +387,18 @@ class GameState {
         birdsDodgedRun = 0
         nightFactor = 0f
         targetNight = 0f
+        invincibilityMs = 0f
+        nitroMs = 0f
+        nitroEaseMs = 0f
+        toastText = ""
+        toastMs = 0f
+        enemies.clear()
+        arrows.clear()
+        enemySpawnCooldown = 2500f
+        enemyWarnMs = 0f
+        enemyWarnType = null
+        arrowCooldownMs = 0f
+        arrowFlashMs = 0f
     }
 
     fun resetToReady() {
@@ -272,6 +426,17 @@ class GameState {
         shakeMs = 0f
         flashMs = 0f
         milestoneBlinkMs = 0f
+        invincibilityMs = 0f
+        nitroMs = 0f
+        nitroEaseMs = 0f
+        toastText = ""
+        toastMs = 0f
+        enemies.clear()
+        arrows.clear()
+        enemyWarnMs = 0f
+        enemyWarnType = null
+        arrowCooldownMs = 0f
+        arrowFlashMs = 0f
         redrawTick++
     }
 
@@ -280,7 +445,8 @@ class GameState {
     /** True while something on screen still animates; the loop may sleep otherwise. */
     fun hasActiveEffects(): Boolean =
         shakeMs > 0f || flashMs > 0f || milestoneBlinkMs > 0f ||
-            particles.isNotEmpty() || abs(nightFactor - targetNight) > 0.001f
+            particles.isNotEmpty() || abs(nightFactor - targetNight) > 0.001f ||
+            toastMs > 0f || arrowFlashMs > 0f || arrows.isNotEmpty()
 
     fun ensureWorld(w: Float, h: Float) {
         if (world.width == w && world.height == h) return
@@ -316,6 +482,37 @@ class GameState {
     }
 
     fun hasPower(type: PowerUpType): Boolean = activePowers.any { it.type == type }
-    fun speedMultiplier(): Float = if (hasPower(PowerUpType.SLOW_MO)) 0.55f else 1f
+    fun isInvincible(): Boolean = invincibilityMs > 0f || nitroMs > 0f
+    fun isNitro(): Boolean = nitroMs > 0f
+    fun speedMultiplier(): Float {
+        var m = if (hasPower(PowerUpType.SLOW_MO)) 0.55f else 1f
+        if (nitroMs > 0f) {
+            m *= Balance.NITRO_SPEED_MULT
+        } else if (nitroEaseMs > 0f) {
+            val ease = (nitroEaseMs / Balance.NITRO_EASE_OUT_MS).coerceIn(0f, 1f)
+            m *= (1f + (Balance.NITRO_SPEED_MULT - 1f) * ease)
+        }
+        return m
+    }
+    fun scoreMultiplier(): Float = if (nitroMs > 0f) Balance.NITRO_SCORE_MULT else 1f
     fun currentSkin(): SkinDef = SKINS.find { it.id == settings.selectedSkin } ?: SKINS.first()
+
+    fun achievementDef(id: String): AchievementDef? = ACHIEVEMENTS.find { it.id == id }
+    fun achievementProgress(id: String): AchievementProgress? = achievements.find { it.id == id }
+
+    fun skill(id: String): SkillState? = skills.find { it.id == id }
+    fun arrowSkill(): SkillState? = skill("arrow_from_god")
+    fun arrowVolleyCount(): Int {
+        val lvl = arrowSkill()?.level ?: 0
+        return when {
+            lvl >= 5 -> Balance.ARROW_VOLLEY_L5
+            lvl >= 3 -> Balance.ARROW_VOLLEY_L3
+            else -> Balance.ARROW_VOLLEY_L1
+        }
+    }
+    fun arrowCooldownMax(): Float {
+        val lvl = arrowSkill()?.level ?: 0
+        return if (lvl >= 5) Balance.ARROW_COOLDOWN_L5_MS else Balance.ARROW_COOLDOWN_MS
+    }
+    fun arrowPierces(): Boolean = (arrowSkill()?.level ?: 0) >= 5
 }

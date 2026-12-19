@@ -51,7 +51,8 @@ fun HomeScreen(
     onPlay: () -> Unit,
     onShop: () -> Unit,
     onAchievements: () -> Unit,
-    onSettings: () -> Unit
+    onSettings: () -> Unit,
+    onDebug: () -> Unit = {}
 ) {
     Box(
         Modifier
@@ -60,7 +61,11 @@ fun HomeScreen(
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            PixelText("DINO RUNNER", 26.sp, align = TextAlign.Center)
+            Box(Modifier.pointerInput(Unit) {
+                detectTapGestures(onLongPress = { onDebug() })
+            }) {
+                PixelText("DINO RUNNER", 26.sp, align = TextAlign.Center)
+            }
             Spacer(Modifier.height(6.dp))
             PixelText("EXTENDED EDITION", 8.sp, DinoUi.Dim, align = TextAlign.Center)
             Spacer(Modifier.height(10.dp))

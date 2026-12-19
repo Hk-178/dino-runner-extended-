@@ -20,6 +20,18 @@ import kotlin.math.sin
 
 private val spritePaint = android.graphics.Paint().apply { isFilterBitmap = false; isAntiAlias = false }
 private val spriteDst = android.graphics.RectF()
+private val hudPaint = android.graphics.Paint().apply {
+    isAntiAlias = true
+    textSize = 24f
+    color = android.graphics.Color.WHITE
+    typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
+}
+private val hudToastPaint = android.graphics.Paint().apply {
+    isAntiAlias = true
+    textSize = 24f
+    color = android.graphics.Color.argb(230, 70, 70, 70)
+    typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
+}
 
 fun DrawScope.renderGame(state: GameState) {
     val w = size.width
@@ -77,12 +89,18 @@ fun DrawScope.renderGame(state: GameState) {
     // obstacles
     for (o in state.obstacles) drawObstacle(o, night)
 
+    // enemies
+    for (e in state.enemies) drawEnemy(e, night)
+
     // dino
     drawDino(state)
     if (LatencyProbe.pendingDraw) {
         val d = state.dino
         if (!d.onGround || d.ducking) LatencyProbe.onDrawIfPending(if (d.ducking) "DUCK" else "JUMP")
     }
+
+    // arrows
+    drawArrows(state)
 
     // particles
     for (p in state.particles) {
@@ -93,11 +111,22 @@ fun DrawScope.renderGame(state: GameState) {
         )
     }
 
+    // enemy edge warning
+    drawEnemyWarning(state)
+
+    // heavenly flash
+    if (state.arrowFlashMs > 0f) {
+        val a = (state.arrowFlashMs / Balance.ARROW_FLASH_MS).coerceIn(0f, 1f) * 0.35f
+        drawRect(Color(0xFFFFF9C4).copy(alpha = a))
+    }
+
     // hit flash
     if (state.flashMs > 0f) {
         val a = (state.flashMs / 200f).coerceIn(0f, 0.35f)
         drawRect(Color(0xFFFF4444).copy(alpha = a))
     }
+
+    drawTopHud(state)
 }
 
 private fun DrawScope.drawGroundDetails(state: GameState, w: Float, gy: Float, color: Color) {
@@ -176,6 +205,98 @@ private fun DrawScope.drawCloud(x: Float, y: Float, scale: Float, color: Color) 
     drawCircle(color, radius = s * 0.65f, center = Offset(x - s * 0.8f, y + s * 0.2f))
     drawCircle(color, radius = s * 0.55f, center = Offset(x + s * 1.6f, y + s * 0.25f))
     drawRect(color, topLeft = Offset(x - s * 0.8f, y), size = Size(s * 2.6f, s * 0.7f))
+}
+
+private fun DrawScope.drawTopHud(state: GameState) {
+    var x = 28f
+    val y = 120f
+    fun tag(label: String, sec: String, bg: Color) {
+        val tw = hudPaint.measureText("$label $sec")
+        drawRoundRect(bg.copy(alpha = 0.82f), topLeft = Offset(x, y - 22f), size = Size(tw + 18f, 30f), cornerRadius = CornerRadius(6f, 6f))
+        drawContext.canvas.nativeCanvas.drawText("$label $sec", x + 9f, y, hudPaint)
+        x += tw + 28f
+    }
+    for (ap in state.activePowers) {
+        val sec = if (ap.remainingMs < 0) "∞" else "${(ap.remainingMs / 1000f).toInt() + 1}s"
+        tag(powerLabel(ap.type), sec, Color(powerColor(ap.type)))
+    }
+    if (state.invincibilityMs > 0f) tag("INV", "${(state.invincibilityMs / 1000f).toInt() + 1}s", Color(0xFFFFD54F))
+    if (state.nitroMs > 0f) tag("NITRO", "${(state.nitroMs / 1000f).toInt() + 1}s", Color(0xFFFF7043))
+    if (state.toastMs > 0f && state.toastText.isNotEmpty()) {
+        drawContext.canvas.nativeCanvas.drawText(state.toastText, 28f, y + 36f, hudToastPaint)
+    }
+}
+
+private fun DrawScope.drawEnemy(e: Enemy, night: Float) {
+    val c = when (e.type) {
+        EnemyType.RAPTOR -> lerpColor(Color(0xFF6D4C41), Color(0xFFBCAAA4), night)
+        EnemyType.BONE_BAT -> lerpColor(Color(0xFF8D8D8D), Color(0xFFD7CCC8), night)
+        EnemyType.BOULDER -> lerpColor(Color(0xFF7A6A58), Color(0xFFB0A090), night)
+        EnemyType.SKY_HAWK -> lerpColor(Color(0xFF5D6D7E), Color(0xFFB0BEC5), night)
+    }
+    val eye = Color(0xFFFFF176)
+    when (e.type) {
+        EnemyType.RAPTOR -> {
+            // body
+            drawRoundRect(c, topLeft = Offset(e.x, e.y + 10f), size = Size(e.w, e.h - 10f), cornerRadius = CornerRadius(6f, 6f))
+            // head
+            drawRoundRect(c, topLeft = Offset(e.x + e.w - 18f, e.y), size = Size(22f, 24f), cornerRadius = CornerRadius(4f, 4f))
+            // legs
+            val leg = if (e.frame == 0) 6f else -6f
+            drawRect(c, topLeft = Offset(e.x + 14f, e.y + e.h - 10f + leg), size = Size(6f, 10f))
+            drawRect(c, topLeft = Offset(e.x + e.w - 26f, e.y + e.h - 10f - leg), size = Size(6f, 10f))
+            drawCircle(eye, radius = 2.5f, center = Offset(e.x + e.w - 4f, e.y + 8f))
+        }
+        EnemyType.BONE_BAT -> {
+            val wing = if (e.frame == 0) -8f else 8f
+            drawOval(c, topLeft = Offset(e.x + 14f, e.y + 8f), size = Size(e.w - 28f, e.h - 10f))
+            drawLine(c, Offset(e.x + 18f, e.y + e.h / 2f), Offset(e.x, e.y + e.h / 2f + wing), 3f)
+            drawLine(c, Offset(e.x + e.w - 18f, e.y + e.h / 2f), Offset(e.x + e.w, e.y + e.h / 2f + wing), 3f)
+            drawCircle(Color.Red, radius = 2f, center = Offset(e.x + e.w / 2f - 4f, e.y + e.h / 2f))
+            drawCircle(Color.Red, radius = 2f, center = Offset(e.x + e.w / 2f + 4f, e.y + e.h / 2f))
+        }
+        EnemyType.BOULDER -> {
+            drawCircle(c, radius = e.w / 2f, center = Offset(e.x + e.w / 2f, e.y + e.h / 2f))
+            drawCircle(Color(0xFF5A4A3A), radius = e.w * 0.18f, center = Offset(e.x + e.w * 0.35f, e.y + e.h * 0.4f))
+            drawCircle(Color(0xFF5A4A3A), radius = e.w * 0.12f, center = Offset(e.x + e.w * 0.65f, e.y + e.h * 0.65f))
+        }
+        EnemyType.SKY_HAWK -> {
+            val wing = if (e.frame == 0) -10f else 10f
+            drawOval(c, topLeft = Offset(e.x + 16f, e.y + 10f), size = Size(e.w - 32f, e.h - 14f))
+            drawLine(c, Offset(e.x + 20f, e.y + e.h / 2f), Offset(e.x - 6f, e.y + e.h / 2f + wing), 3f)
+            drawLine(c, Offset(e.x + e.w - 20f, e.y + e.h / 2f), Offset(e.x + e.w + 6f, e.y + e.h / 2f + wing), 3f)
+            drawCircle(eye, radius = 2.5f, center = Offset(e.x + e.w - 20f, e.y + e.h / 2f - 2f))
+        }
+    }
+}
+
+private fun DrawScope.drawArrows(state: GameState) {
+    val color = Color(0xFFFFF176)
+    for (a in state.arrows) {
+        if (a.hit) {
+            drawCircle(Color(0xFFFFF59D), radius = 8f, center = Offset(a.x, a.y))
+        } else {
+            drawLine(color, Offset(a.x, a.y - 16f), Offset(a.x, a.y + 10f), strokeWidth = 3f)
+            drawLine(color, Offset(a.x, a.y + 10f), Offset(a.x - 4f, a.y + 2f), strokeWidth = 2f)
+            drawLine(color, Offset(a.x, a.y + 10f), Offset(a.x + 4f, a.y + 2f), strokeWidth = 2f)
+        }
+    }
+}
+
+private fun DrawScope.drawEnemyWarning(state: GameState) {
+    if (state.enemyWarnMs <= 0f) return
+    val alpha = ((state.enemyWarnMs / 500f).coerceIn(0f, 1f) * 0.9f)
+    val x = size.width - 46f
+    val y = state.groundTop() - 90f
+    drawRoundRect(Color(0xFFD84315).copy(alpha = alpha), topLeft = Offset(x, y), size = Size(28f, 28f), cornerRadius = CornerRadius(4f, 4f))
+    val tp = android.graphics.Paint().apply {
+        isAntiAlias = true
+        textSize = 26f
+        color = android.graphics.Color.WHITE
+        typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+        textAlign = android.graphics.Paint.Align.CENTER
+    }
+    drawContext.canvas.nativeCanvas.drawText("!", x + 14f, y + 22f, tp)
 }
 
 private fun DrawScope.drawDino(state: GameState) {
@@ -324,6 +445,19 @@ private fun DrawScope.drawPowerUp(p: PowerUp, state: GameState) {
             drawArc(Color.White, 0f, 180f, false, topLeft = Offset(cx - r * 0.35f, cy - r * 0.3f), size = Size(r * 0.7f, r * 0.7f), style = Stroke(3f))
             drawLine(Color.White, Offset(cx - r * 0.35f, cy - r * 0.05f), Offset(cx - r * 0.35f, cy + r * 0.35f), 3f)
             drawLine(Color.White, Offset(cx + r * 0.35f, cy - r * 0.05f), Offset(cx + r * 0.35f, cy + r * 0.35f), 3f)
+        }
+        PowerUpType.NITRO -> {
+            // lightning bolt
+            val b = androidx.compose.ui.graphics.Path().apply {
+                moveTo(cx + r*0.1f, cy - r*0.45f)
+                lineTo(cx - r*0.2f, cy + r*0.05f)
+                lineTo(cx + r*0.05f, cy + r*0.05f)
+                lineTo(cx - r*0.1f, cy + r*0.45f)
+                lineTo(cx + r*0.25f, cy - r*0.05f)
+                lineTo(cx - r*0.02f, cy - r*0.05f)
+                close()
+            }
+            drawPath(b, Color.White)
         }
     }
 }
