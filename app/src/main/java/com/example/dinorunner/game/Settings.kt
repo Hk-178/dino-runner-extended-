@@ -50,6 +50,11 @@ object PrefKeys {
     val TOTAL_DIAMONDS = intPreferencesKey("total_diamonds")
     val TOTAL_SPELLS_CAST = intPreferencesKey("total_spells_cast")
     val TOTAL_NIGHT_CYCLES = intPreferencesKey("total_night_cycles")
+    val TOTAL_THUNDER_DEATHS = intPreferencesKey("total_thunder_deaths")
+    val TOTAL_THUNDER_SURVIVED = intPreferencesKey("total_thunder_survived")
+    val TOTAL_BIRDS_HIT = intPreferencesKey("total_birds_hit")
+    val TOTAL_JUMPS = intPreferencesKey("total_jumps")
+    val TOTAL_GROUND_ANIMAL_DEATHS = intPreferencesKey("total_ground_animal_deaths")
 }
 
 class GameRepository(private val context: Context) {
@@ -107,6 +112,11 @@ class GameRepository(private val context: Context) {
         state.totalDiamondsCollected = prefs[PrefKeys.TOTAL_DIAMONDS] ?: 0
         state.totalSpellsCast = prefs[PrefKeys.TOTAL_SPELLS_CAST] ?: 0
         state.totalNightCycles = prefs[PrefKeys.TOTAL_NIGHT_CYCLES] ?: 0
+        state.totalThunderDeaths = prefs[PrefKeys.TOTAL_THUNDER_DEATHS] ?: 0
+        state.totalThunderSurvivedInsane = prefs[PrefKeys.TOTAL_THUNDER_SURVIVED] ?: 0
+        state.totalBirdsHit = prefs[PrefKeys.TOTAL_BIRDS_HIT] ?: 0
+        state.totalJumps = prefs[PrefKeys.TOTAL_JUMPS] ?: 0
+        state.totalGroundAnimalDeaths = prefs[PrefKeys.TOTAL_GROUND_ANIMAL_DEATHS] ?: 0
 
         val achStr = prefs[PrefKeys.ACHIEVEMENTS]
         if (!achStr.isNullOrBlank()) {
@@ -125,8 +135,11 @@ class GameRepository(private val context: Context) {
                 val def = SpellCatalog.forVariant(b.variant)
                 b.studied = true
                 b.revealed = true
-                val sk = state.skills.firstOrNull { it.id == def.skillId }
-                if (sk != null && !sk.learned) { sk.learned = true; sk.level = 1 }
+                // Only unlocked books grant the spell (sealed books stay owned-but-locked).
+                if (b.unlocked) {
+                    val sk = state.skills.firstOrNull { it.id == def.skillId }
+                    if (sk != null && !sk.learned) { sk.learned = true; sk.level = 1 }
+                }
             }
         }
         if (state.shopBooks.isEmpty()) state.shopBooks = generateShopBooks(System.currentTimeMillis(), state.library.map { it.variant }.toSet())
@@ -167,7 +180,10 @@ class GameRepository(private val context: Context) {
                     requiredRuns = Balance.BOOK_STUDY_COINS,
                     studied = true,
                     revealed = true,
-                    variant = v
+                    variant = v,
+                    unlocked = true,
+                    unlockProgressBase = 0,
+                    unlockNotified = true
                 )
             )
         }
@@ -184,7 +200,7 @@ class GameRepository(private val context: Context) {
             BookOffer(
                 id = "fulltest_book_${def.variant}",
                 name = generateBookName(9000L, def.variant),
-                price = Balance.BOOK_PRICE,
+                price = Balance.BookEconomy.priceFor(def.variant),
                 skillId = def.skillId,
                 variant = def.variant
             )
@@ -240,6 +256,11 @@ class GameRepository(private val context: Context) {
             p[PrefKeys.LIBRARY] = library
             p[PrefKeys.DIAMONDS] = state.diamonds
             p[PrefKeys.SELECTED_BOOK] = state.selectedBookId ?: ""
+            p[PrefKeys.TOTAL_THUNDER_DEATHS] = state.totalThunderDeaths
+            p[PrefKeys.TOTAL_THUNDER_SURVIVED] = state.totalThunderSurvivedInsane
+            p[PrefKeys.TOTAL_BIRDS_HIT] = state.totalBirdsHit
+            p[PrefKeys.TOTAL_JUMPS] = state.totalJumps
+            p[PrefKeys.TOTAL_GROUND_ANIMAL_DEATHS] = state.totalGroundAnimalDeaths
         }
     }
 
@@ -297,7 +318,7 @@ class GameRepository(private val context: Context) {
 
     private fun encodeLibrary(list: List<OwnedBook>): String =
         list.joinToString("|") { b ->
-            "${b.id}~${b.name.replace("|"," ").replace("~"," ").replace(":"," ")}~${b.skillId}~${b.runsStudied}~${b.requiredRuns}~${b.studied}~${b.revealed}~${b.variant}"
+            "${b.id}~${b.name.replace("|"," ").replace("~"," ").replace(":"," ")}~${b.skillId}~${b.runsStudied}~${b.requiredRuns}~${b.studied}~${b.revealed}~${b.variant}~${b.unlocked}~${b.unlockProgressBase}~${b.unlockNotified}"
         }
 
     private fun decodeLibrary(s: String?, out: MutableList<OwnedBook>) {
@@ -313,7 +334,10 @@ class GameRepository(private val context: Context) {
                     requiredRuns = f[4].toIntOrNull() ?: Balance.BOOK_STUDY_COINS,
                     studied = f[5].toBooleanStrictOrNull() ?: false,
                     revealed = f[6].toBooleanStrictOrNull() ?: false,
-                    variant = f.getOrNull(7)?.toIntOrNull()?.coerceIn(0, BookArt.VARIANTS - 1) ?: BookArt.legacyVariant(f[0])
+                    variant = f.getOrNull(7)?.toIntOrNull()?.coerceIn(0, BookArt.VARIANTS - 1) ?: BookArt.legacyVariant(f[0]),
+                    unlocked = f.getOrNull(8)?.toBooleanStrictOrNull() ?: true, // migrated owned books = unlocked
+                    unlockProgressBase = f.getOrNull(9)?.toIntOrNull() ?: 0,
+                    unlockNotified = f.getOrNull(10)?.toBooleanStrictOrNull() ?: true
                 )
             )
         }

@@ -1,6 +1,7 @@
 package com.example.dinorunner.game
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,13 +37,13 @@ fun LoadoutPanel(
             PixelText("${player.diamonds} DIAMONDS", 8.sp)
             Spacer(Modifier.weight(1f))
             PixelText(
-                if (equipped != null) "EQUIPPED: ${SpellCatalog.forVariant(equipped.variant).name}" else "NO BOOK EQUIPPED",
+                if (equipped != null && equipped.unlocked) "EQUIPPED: ${SpellCatalog.forVariant(equipped.variant).name}" else "NO BOOK EQUIPPED",
                 7.sp,
                 DinoUi.Dim
             )
         }
         Spacer(Modifier.height(6.dp))
-        PixelText("ONE BOOK PER RUN. TAP EQUIP, THEN PRESS PLAY. UPGRADES COST DIAMONDS.", 6.sp, DinoUi.Dim)
+        PixelText("ONE BOOK PER RUN. SEALED BOOKS MUST BE UNLOCKED FIRST.", 6.sp, DinoUi.Dim)
         Spacer(Modifier.height(8.dp))
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -52,15 +53,20 @@ fun LoadoutPanel(
                 val def = SpellCatalog.all()[i]
                 val book = player.library.firstOrNull { it.variant == def.variant }
                 val skill = player.skill(def.skillId)
-                val owned = book != null && skill?.learned == true
-                val level = if (owned) player.bookLevel(book!!) else 0
-                val equippedHere = equipped?.variant == def.variant && owned
-                val nextCost = if (owned) SpellCatalog.upgradeCost(level) else 0
-                val canUpgrade = owned && nextCost > 0 && player.diamonds >= nextCost
+                val owned = book != null
+                val unlocked = book?.unlocked == true && skill?.learned == true
+                val level = if (unlocked) player.bookLevel(book!!) else 0
+                val equippedHere = equipped?.variant == def.variant && unlocked
+                val nextCost = if (unlocked) SpellCatalog.upgradeCost(level) else 0
+                val canUpgrade = unlocked && nextCost > 0 && player.diamonds >= nextCost
                 SpellRow(
                     def = def,
                     bookName = book?.name ?: "NOT OWNED",
                     owned = owned,
+                    unlocked = unlocked,
+                    unlockProgress = book?.unlockProgress ?: 0,
+                    unlockGoal = book?.unlockGoal ?: Balance.BookEconomy.ruleFor(def.variant).unlockGoal,
+                    unlockLabel = book?.unlockLabel ?: Balance.BookEconomy.ruleFor(def.variant).unlockLabel,
                     level = level,
                     equipped = equippedHere,
                     nextCost = nextCost,
@@ -82,6 +88,10 @@ private fun SpellRow(
     def: SpellDef,
     bookName: String,
     owned: Boolean,
+    unlocked: Boolean,
+    unlockProgress: Int,
+    unlockGoal: Int,
+    unlockLabel: String,
     level: Int,
     equipped: Boolean,
     nextCost: Int,
@@ -99,7 +109,7 @@ private fun SpellRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
             BookSprite(
                 variant = def.variant,
-                open = owned,
+                open = unlocked,
                 glow = equipped,
                 size = 54.dp,
                 glowColor = accent
@@ -110,28 +120,27 @@ private fun SpellRow(
                 Spacer(Modifier.height(3.dp))
                 PixelText("${def.tomeLabel}  -  ${bookName.uppercase()}", 6.sp, DinoUi.Dim)
                 Spacer(Modifier.height(4.dp))
-                PixelText(
-                    if (owned) {
-                        "LEVEL $level/${SpellCatalog.MAX_LEVEL}  " + SpellCatalog.effectSummary(def.variant, level)
-                    } else {
-                        "LOCKED - BUY THIS BOOK IN THE SHOP"
-                    },
-                    6.sp,
-                    if (owned) accent.copy(alpha = 0.95f) else DinoUi.Dim
-                )
+                val status = when {
+                    !owned -> "LOCKED - BUY THIS BOOK IN THE SHOP"
+                    !unlocked -> "OWNED (SEALED) - UNLOCK TO USE"
+                    else -> "LEVEL $level/${SpellCatalog.MAX_LEVEL}  " + SpellCatalog.effectSummary(def.variant, level)
+                }
+                PixelText(status, 6.sp, if (unlocked) accent.copy(alpha = 0.95f) else DinoUi.Dim)
             }
             Spacer(Modifier.width(8.dp))
-            if (owned) {
-                PixelButton(
-                    text = if (equipped) "EQUIPPED" else "EQUIP",
-                    onClick = onEquip,
-                    filled = equipped,
-                    enabled = !equipped,
-                    size = 7.sp,
-                    minWidth = 76.dp
-                )
-            } else {
-                PixelText("LOCKED", 7.sp, DinoUi.Dim)
+            when {
+                unlocked -> {
+                    PixelButton(
+                        text = if (equipped) "EQUIPPED" else "EQUIP",
+                        onClick = onEquip,
+                        filled = equipped,
+                        enabled = !equipped,
+                        size = 7.sp,
+                        minWidth = 76.dp
+                    )
+                }
+                owned -> PixelText("SEALED", 7.sp, DinoUi.Dim)
+                else -> PixelText("LOCKED", 7.sp, DinoUi.Dim)
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -140,11 +149,29 @@ private fun SpellRow(
         PixelText("HOW IT WORKS", 6.sp, DinoUi.Dim)
         Spacer(Modifier.height(2.dp))
         PixelText(howItWorks(def.variant), 6.sp, DinoUi.Ink.copy(alpha = 0.72f))
-        if (owned) {
+
+        if (owned && !unlocked) {
+            Spacer(Modifier.height(8.dp))
+            PixelText("UNLOCK GOAL: ${unlockLabel.uppercase()}", 6.sp, accent)
+            Spacer(Modifier.height(4.dp))
+            val frac = if (unlockGoal <= 0) 0f else (unlockProgress.toFloat() / unlockGoal.toFloat()).coerceIn(0f, 1f)
+            Box(Modifier.fillMaxWidth().height(10.dp).pixelFrame(DinoUi.Soft, DinoUi.Ink, 1.dp)) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(frac)
+                        .height(10.dp)
+                        .pixelFrame(accent.copy(alpha = 0.55f), accent, 1.dp)
+                ) {}
+            }
+            Spacer(Modifier.height(3.dp))
+            PixelText("$unlockProgress/$unlockGoal", 6.sp, DinoUi.Dim)
+        }
+
+        if (unlocked) {
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (level < SpellCatalog.MAX_LEVEL) {
-                    PixelText("NEXT L$level: ${SpellCatalog.effectSummary(def.variant, level + 1)}", 6.sp, DinoUi.Dim, modifier = Modifier.weight(1f))
+                    PixelText("NEXT L${level + 1}: ${SpellCatalog.effectSummary(def.variant, level + 1)}", 6.sp, DinoUi.Dim, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(6.dp))
                     DiamondSprite(14.dp)
                     Spacer(Modifier.width(3.dp))

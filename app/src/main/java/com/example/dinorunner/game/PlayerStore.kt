@@ -23,7 +23,11 @@ data class OwnedBookUi(
     val skillId: String,
     val variant: Int,
     val studied: Boolean,
-    val revealed: Boolean
+    val revealed: Boolean,
+    val unlocked: Boolean = true,
+    val unlockProgress: Int = 0,
+    val unlockGoal: Int = 0,
+    val unlockLabel: String = ""
 )
 
 data class BookOfferUi(
@@ -73,7 +77,11 @@ class PlayerStore {
                 AchievementUi(it.id, it.progress, it.level, it.notifiedLevel, it.earnedAt.toList(), it.earnedStat.toList(), it.setBonusClaimed)
             },
             skills = gs.skills.map { SkillUi(it.id, it.learned, it.level) },
-            library = gs.library.map { OwnedBookUi(it.id, it.name, it.skillId, it.variant, it.studied, it.revealed) },
+            library = gs.library.map { b ->
+                val rule = Balance.BookEconomy.ruleFor(b.variant)
+                val (prog, goal) = bookUnlockProgress(gs, b)
+                OwnedBookUi(b.id, b.name, b.skillId, b.variant, b.studied, b.revealed, b.unlocked, prog, goal, rule.unlockLabel)
+            },
             shopBooks = gs.shopBooks.map { BookOfferUi(it.id, it.name, it.price, it.skillId, it.variant) },
             testUnlock = gs.testUnlock
         )

@@ -61,6 +61,8 @@ class GameEngine(
             d.jumpHeld = true
             d.jumpHoldMs = 0f
             extraJumpUsed = false
+            state.totalJumps++
+            updateBookUnlockProgress(state)
             spawnDust(state, d.x + d.width * 0.4f, state.groundTop(), 5)
             LatencyProbe.onApplied("JUMP")
             audio.jump(state.settings.soundEnabled)
@@ -70,6 +72,8 @@ class GameEngine(
             d.jumpHeld = true
             d.jumpHoldMs = 0f
             extraJumpUsed = true
+            state.totalJumps++
+            updateBookUnlockProgress(state)
             spawnSparkle(state, d.x + d.width / 2f, d.y + d.height / 2f, 0xFF7CFFB2)
             LatencyProbe.onApplied("DOUBLE_JUMP")
             audio.jump(state.settings.soundEnabled)
@@ -142,6 +146,7 @@ class GameEngine(
         }
 
         val ms = dtSec * 1000f
+        state.runMs += ms
         if (state.spellCooldownMs > 0f) state.spellCooldownMs = max(0f, state.spellCooldownMs - ms)
         // Tick cast slow-mo first so the slowdown starts on the frame the book is opened.
         if (state.castSlowMoMs > 0f) state.castSlowMoMs = max(0f, state.castSlowMoMs - ms)
@@ -374,7 +379,15 @@ class GameEngine(
     }
 
     private fun spawnPowerUp(state: GameState) {
-        val type = PowerUpType.entries[Random.nextInt(PowerUpType.entries.size)]
+        val roll = Random.nextFloat()
+        val type = when {
+            roll < 0.20f -> PowerUpType.SHIELD
+            roll < 0.38f -> PowerUpType.SLOW_MO
+            roll < 0.56f -> PowerUpType.DOUBLE_JUMP
+            roll < 0.74f -> PowerUpType.MAGNET
+            roll < 0.87f -> PowerUpType.NITRO
+            else -> PowerUpType.COIN_X2
+        }
         val ground = state.groundTop()
         val y = ground - 70f - Random.nextFloat() * 100f
         state.powerUps.add(PowerUp(type, state.world.width + 60f, y))
@@ -575,8 +588,12 @@ class GameEngine(
     /** Rewards an enemy kill from any source (arrow, spell, ram, invincibility). */
     private fun rewardEnemyKill(state: GameState, e: Enemy) {
         state.totalEnemiesKilled++
+        if (e.type == EnemyType.BONE_BAT || e.type == EnemyType.SKY_HAWK) {
+            state.totalBirdsHit++
+        }
         grantCoins(state, Balance.ENEMY_KILL_COIN)
         updateAchievement(state, "monster_hunter", state.totalEnemiesKilled)
+        updateBookUnlockProgress(state)
         spawnHitBurst(state, e.x + e.w / 2f, e.y + e.h / 2f)
     }
 
@@ -684,7 +701,7 @@ class GameEngine(
             state.lightnings.add(
                 LightningFx(
                     x = x, targetY = targetYFor(state, x),
-                    delayMs = 60f * i, strikeMs = Balance.THUNDER_BOLT_STRIKE_MS,
+                    delayMs = 60f * i, strikeMs = Balance.Thunder.STRIKE_MS,
                     seed = (i + 1) * 37 + Random.nextInt(23)
                 )
             )
@@ -870,46 +887,155 @@ class GameEngine(
     private fun updateThunder(state: GameState, dt: Float) {
         if (state.settings.difficulty != Balance.Difficulty.INSANE) {
             state.thunders.clear()
+            state.thunderScorches.clear()
+            state.thunderQueued.clear()
             state.thunderCooldownMs = 2500f
+            state.thunderFlashMs = 0f
+            state.thunderDark = 0f
             return
         }
         val ms = dt * 1000f
+        if (state.thunderFlashMs > 0f) state.thunderFlashMs = max(0f, state.thunderFlashMs - ms)
+
+        // pressure-based interval (shorter as score/speed rise)
+        val pressure = (state.score / Balance.Thunder.PRESSURE_SCORE_DIV) + (state.speed / Balance.Thunder.PRESSURE_SPEED_DIV)
+        val baseMin = (Balance.Thunder.BASE_INTERVAL_MIN_MS - pressure * 350f).coerceAtLeast(Balance.Thunder.MIN_INTERVAL_MS)
+        val baseMax = (Balance.Thunder.BASE_INTERVAL_MAX_MS - pressure * 450f).coerceAtLeast(baseMin + 600f)
+        state.thunderDark = ((pressure / 6f).coerceIn(0f, 1f) * Balance.Thunder.DARKEN_MAX)
+
         state.thunderCooldownMs -= ms
-        if (state.thunderCooldownMs <= 0f) {
-            val w = if (state.world.width > 0f) state.world.width else 1200f
-            val x = (w * 0.15f) + Random.nextFloat() * (w * 0.75f)
-            state.thunders.add(ThunderStrike(x = x, warnMs = Balance.THUNDER_BOLT_WARN_MS))
-            state.thunderCooldownMs = Balance.THUNDER_STORM_MIN_MS + Random.nextFloat() * (Balance.THUNDER_STORM_MAX_MS - Balance.THUNDER_STORM_MIN_MS)
+        if (state.thunderCooldownMs <= 0f && state.thunderQueued.isEmpty() && state.thunders.none { it.warnMs > 0f }) {
+            scheduleThunderPattern(state, baseMin, baseMax)
+        }
+        // release queued follow-up strikes
+        if (state.thunderQueued.isNotEmpty()) {
+            val next = state.thunderQueued[0] - ms
+            if (next <= 0f) {
+                state.thunderQueued.removeAt(0)
+                spawnThunderStrike(state)
+            } else {
+                state.thunderQueued[0] = next
+            }
         }
 
         val it = state.thunders.iterator()
         while (it.hasNext()) {
             val t = it.next()
             if (t.warnMs > 0f) {
+                if (!t.rumbled) {
+                    t.rumbled = true
+                    audio.thunderRumble(state.settings.soundEnabled)
+                }
                 t.warnMs -= ms
                 continue
             }
-            t.strikeMs -= ms
-            if (!t.struck && t.strikeMs > 0f) {
-                val d = state.dino
-                val bolt = androidx.compose.ui.geometry.Rect(t.x - Balance.THUNDER_BOLT_WIDTH / 2f, 0f, t.x + Balance.THUNDER_BOLT_WIDTH / 2f, state.groundTop())
-                val dRect = d.hitbox(state.currentCharacter())
-                if (overlaps(dRect, bolt) && state.invincibilityMs <= 0f && state.floatMs <= 0f) {
-                    if (state.hasPower(PowerUpType.SHIELD)) {
-                        state.activePowers.removeAll { p -> p.type == PowerUpType.SHIELD }
-                        state.flashMs = 180f
-                        state.shakeMs = 180f
-                        state.shakeMag = 6f
-                        audio.hit(state.settings.soundEnabled)
-                    } else {
-                        t.struck = true
-                        killDino(state)
-                        return
-                    }
+            if (t.strikeMs > 0f) {
+                val before = t.strikeMs
+                t.strikeMs -= ms
+                if (!t.struck) {
+                    t.struck = true
+                    onThunderImpact(state, t.x)
                 }
-                t.struck = true
+                // strike active frames
+                if (t.strikeMs <= 0f) {
+                    // enter aftermath
+                    state.thunderScorches.add(ThunderScorch(t.x, Balance.Thunder.AFTERMATH_MS, Balance.Thunder.AFTERMATH_MS))
+                }
+                continue
             }
-            if (t.strikeMs <= 0f) it.remove()
+            t.afterglowMs -= ms
+            if (t.afterglowMs <= 0f) it.remove()
+        }
+    }
+
+    private fun scheduleThunderPattern(state: GameState, baseMin: Float, baseMax: Float) {
+        val rng = state.thunderRng
+        val roll = rng.nextFloat()
+        val gap = baseMin + rng.nextFloat() * (baseMax - baseMin)
+        when {
+            roll < Balance.Thunder.BURST_CHANCE -> {
+                val count = Balance.Thunder.BURST_COUNT_MIN + rng.nextInt(Balance.Thunder.BURST_COUNT_MAX - Balance.Thunder.BURST_COUNT_MIN + 1)
+                spawnThunderStrike(state)
+                for (i in 1 until count) state.thunderQueued.add(Balance.Thunder.BURST_GAP_MS * i)
+                state.thunderCooldownMs = gap + Balance.Thunder.BURST_COOLDOWN_EXTRA_MS
+            }
+            roll < Balance.Thunder.BURST_CHANCE + Balance.Thunder.DOUBLE_CHANCE -> {
+                spawnThunderStrike(state)
+                state.thunderQueued.add(Balance.Thunder.DOUBLE_GAP_MS)
+                state.thunderCooldownMs = gap
+            }
+            else -> {
+                spawnThunderStrike(state)
+                state.thunderCooldownMs = gap
+            }
+        }
+        // enforce minimum gap from now to next possible impact (warn + min gap)
+        state.thunderCooldownMs = max(state.thunderCooldownMs, Balance.Thunder.MIN_GAP_MS)
+    }
+
+    private fun spawnThunderStrike(state: GameState) {
+        val rng = state.thunderRng
+        val w = if (state.world.width > 0f) state.world.width else 1200f
+        val d = state.dino
+        val ahead = Balance.Thunder.AIM_AHEAD_MIN_PX + rng.nextFloat() * (Balance.Thunder.AIM_AHEAD_MAX_PX - Balance.Thunder.AIM_AHEAD_MIN_PX)
+        val offset = (rng.nextFloat() * 2f - 1f) * Balance.Thunder.AIM_RANDOM_PX
+        // Aim slightly ahead of dino (screen space). Clamp to screen.
+        var x = d.x + d.width / 2f + ahead + offset
+        val minX = w * 0.12f
+        val maxX = w * 0.92f
+        x = x.coerceIn(minX, maxX)
+        // ensure not overlapping an already-queued/warning strike too closely
+        val tooClose = state.thunders.any { abs(it.x - x) < Balance.Thunder.BOLT_WIDTH * 1.6f && (it.warnMs > 0f || it.strikeMs > 0f) }
+        if (tooClose) x = (x + w * 0.25f).let { if (it > maxX) it - w * 0.5f else it }.coerceIn(minX, maxX)
+        state.thunders.add(ThunderStrike(x = x, warnMs = Balance.Thunder.WARN_MS))
+    }
+
+    private fun onThunderImpact(state: GameState, x: Float) {
+        // sound + flash + shake
+        audio.thunderCrack(state.settings.soundEnabled)
+        state.thunderFlashMs = Balance.Thunder.FLASH_MS
+        state.flashMs = max(state.flashMs, 90f)
+        state.shakeMs = max(state.shakeMs, Balance.Thunder.SHAKE_MS)
+        state.shakeMag = max(state.shakeMag, Balance.Thunder.SHAKE_MAG)
+        spawnHitBurst(state, x, state.groundTop() - 16f)
+
+        // destroy enemies inside zone
+        val eIt = state.enemies.iterator()
+        while (eIt.hasNext()) {
+            val e = eIt.next()
+            val ex = e.x + e.w / 2f
+            if (abs(ex - x) <= Balance.Thunder.BOLT_WIDTH * 0.8f + e.w * 0.3f) {
+                eIt.remove()
+                rewardEnemyKill(state, e)
+            }
+        }
+
+        // kill dino if in zone (ground-impact lethal zone; jumping avoids it)
+        val d = state.dino
+        val boltRect = androidx.compose.ui.geometry.Rect(
+            x - Balance.Thunder.BOLT_WIDTH / 2f,
+            state.groundTop() - Balance.Thunder.GROUND_KILL_HEIGHT,
+            x + Balance.Thunder.BOLT_WIDTH / 2f,
+            state.groundTop()
+        )
+        val dRect = d.hitbox(state.currentCharacter())
+        if (overlaps(dRect, boltRect) && state.invincibilityMs <= 0f && state.floatMs <= 0f) {
+            if (state.hasPower(PowerUpType.SHIELD)) {
+                state.activePowers.removeAll { p -> p.type == PowerUpType.SHIELD }
+                state.flashMs = 180f
+                audio.hit(state.settings.soundEnabled)
+                // survived (shield)
+                state.totalThunderSurvivedInsane++
+                updateBookUnlockProgress(state)
+            } else {
+                state.totalThunderDeaths++
+                updateBookUnlockProgress(state)
+                killDino(state)
+            }
+        } else {
+            // strike happened but player was not in lethal zone / was invincible
+            state.totalThunderSurvivedInsane++
+            updateBookUnlockProgress(state)
         }
     }
 
@@ -943,8 +1069,13 @@ class GameEngine(
         if (state.phase != GamePhase.RUNNING) return
         if (state.invincibilityMs > 0f) return
         if (state.invincibilityCount <= 0) return
+        if (state.invincibilityUsedThisRun >= Balance.INVINCIBILITY_MAX_PER_RUN) {
+            showToast(state, "INVINCIBILITY USED", 1400f)
+            return
+        }
         state.invincibilityCount--
         state.invincibilityMs = Balance.INVINCIBILITY_DURATION_MS
+        state.invincibilityUsedThisRun++
         state.totalInvincibilityUses++
         updateAchievement(state, "unstoppable", state.totalInvincibilityUses)
         audio.powerUp(state.settings.soundEnabled)
@@ -1025,7 +1156,10 @@ class GameEngine(
             if (overlaps(dRect, dm.hitbox())) {
                 dit.remove()
                 state.diamonds++
+                state.totalDiamondsCollected++
                 state.uiTick++
+                updateAchievement(state, "diamond_hunter", state.totalDiamondsCollected)
+                updateBookUnlockProgress(state)
                 spawnSparkle(state, dm.x, dm.y, 0xFF80DEEA)
                 audio.coin(state.settings.soundEnabled)
                 haptic(state)
@@ -1092,8 +1226,10 @@ class GameEngine(
                     state.shakeMag = 5f
                     spawnHitBurst(state, e.x + e.w / 2f, e.y + e.h / 2f)
                     state.totalEnemiesKilled++
+                    if (e.type == EnemyType.BONE_BAT || e.type == EnemyType.SKY_HAWK) state.totalBirdsHit++
                     grantCoins(state, Balance.ENEMY_KILL_COIN)
                     updateAchievement(state, "monster_hunter", state.totalEnemiesKilled)
+                    updateBookUnlockProgress(state)
                     audio.hit(state.settings.soundEnabled)
                     continue
                 }
@@ -1106,6 +1242,10 @@ class GameEngine(
                     spawnHitBurst(state, e.x + e.w / 2f, e.y + e.h / 2f)
                     audio.hit(state.settings.soundEnabled)
                 } else {
+                    if (e.type == EnemyType.RAPTOR) {
+                        state.totalGroundAnimalDeaths++
+                        updateBookUnlockProgress(state)
+                    }
                     killDino(state)
                 }
                 return
@@ -1138,6 +1278,12 @@ class GameEngine(
                 state.totalNitroUses++
                 updateAchievement(state, "speed_demon", state.totalNitroUses)
                 showToast(state, "NITRO!")
+            }
+            PowerUpType.COIN_X2 -> {
+                // refresh timer, no stacking
+                state.activePowers.removeAll { it.type == PowerUpType.COIN_X2 }
+                state.activePowers.add(ActivePower(PowerUpType.COIN_X2, Balance.COIN_MULT_DURATION_MS))
+                showToast(state, "COINS x2!")
             }
         }
     }
@@ -1253,35 +1399,28 @@ class GameEngine(
         }
     }
 
-    /** Buys a spell book from the shop: unlocks its distinct spell at L1 and selects it. */
+    /** Buys a spell book: makes you own it (sealed). Unlock happens after meeting the goal. */
     fun buyBook(state: GameState, offer: BookOffer): Boolean {
         if (state.coinsBank < offer.price) return false
         if (state.library.any { it.id == offer.id || it.variant == offer.variant }) return false
         state.coinsBank -= offer.price
         val def = SpellCatalog.forVariant(offer.variant)
-        state.library.add(
-            OwnedBook(
-                id = offer.id, name = offer.name, skillId = def.skillId,
-                runsStudied = Balance.BOOK_STUDY_COINS,
-                requiredRuns = Balance.BOOK_STUDY_COINS,
-                studied = true, revealed = true,
-                variant = offer.variant
-            )
+        val rule = Balance.BookEconomy.ruleFor(offer.variant)
+        val base = bookUnlockCounter(state, rule.unlockType)
+        val newBook = OwnedBook(
+            id = offer.id, name = offer.name, skillId = def.skillId,
+            runsStudied = Balance.BOOK_STUDY_COINS,
+            requiredRuns = Balance.BOOK_STUDY_COINS,
+            studied = true, revealed = true,
+            variant = offer.variant,
+            unlocked = false,
+            unlockProgressBase = base,
+            unlockNotified = false
         )
-        state.shopBooks.removeAll { it.id == offer.id }
-        val sk = state.skills.firstOrNull { it.id == def.skillId }
-            ?: SkillState(def.skillId).also { state.skills.add(it) }
-        if (!sk.learned) {
-            sk.learned = true
-            sk.level = 1
-        }
-        if (state.selectedBookId == null || state.library.none { it.id == state.selectedBookId }) {
-            state.selectedBookId = offer.id
-        }
-        showToast(state, "BOUGHT: ${def.name}", 1800f)
+        state.library = (state.library + newBook).toMutableList()
+        state.shopBooks = state.shopBooks.filter { it.id != offer.id }.toMutableList()
+        showToast(state, "BOUGHT: ${def.name} (SEALED)", 1800f)
         syncBookProgress(state)
-        val maxed = state.skills.count { it.learned && it.level >= SpellCatalog.MAX_LEVEL }
-        updateAchievement(state, "book_master", maxed)
         state.uiTick++
         onSave(state)
         return true
@@ -1291,6 +1430,7 @@ class GameEngine(
     fun equipBook(state: GameState, bookId: String): Boolean {
         if (state.phase == GamePhase.RUNNING || state.phase == GamePhase.PAUSED) return false
         val b = state.library.find { it.id == bookId } ?: return false
+        if (!b.unlocked) { showToast(state, "BOOK IS SEALED", 1400f); return false }
         if (state.selectedBookId == b.id) return false
         state.selectedBookId = b.id
         state.spellCooldownMs = 0f
@@ -1302,6 +1442,7 @@ class GameEngine(
     /** Upgrades an owned spell book one level using rare diamonds (L1..L5). */
     fun upgradeBook(state: GameState, bookId: String): Boolean {
         val b = state.library.find { it.id == bookId } ?: return false
+        if (!b.unlocked) { showToast(state, "UNLOCK BOOK FIRST", 1400f); return false }
         val def = SpellCatalog.forVariant(b.variant)
         val sk = state.skills.firstOrNull { it.id == def.skillId } ?: return false
         if (!sk.learned) return false
@@ -1317,6 +1458,42 @@ class GameEngine(
         state.uiTick++
         onSave(state)
         return true
+    }
+
+    private fun bookUnlockCounter(state: GameState, type: Balance.BookEconomy.UnlockType): Int = when (type) {
+        Balance.BookEconomy.UnlockType.THUNDER_DEATHS -> state.totalThunderDeaths
+        Balance.BookEconomy.UnlockType.THUNDER_SURVIVES -> state.totalThunderSurvivedInsane
+        Balance.BookEconomy.UnlockType.BIRDS_HIT -> state.totalBirdsHit
+        Balance.BookEconomy.UnlockType.JUMPS -> state.totalJumps
+        Balance.BookEconomy.UnlockType.GROUND_ANIMAL_DEATHS -> state.totalGroundAnimalDeaths
+        Balance.BookEconomy.UnlockType.DIAMONDS_COLLECTED -> state.totalDiamondsCollected
+    }
+
+    private fun updateBookUnlockProgress(state: GameState) {
+        for (i in state.library.indices) {
+            val b = state.library[i]
+            if (b.unlocked) continue
+            val rule = Balance.BookEconomy.ruleFor(b.variant)
+            val progress = (bookUnlockCounter(state, rule.unlockType) - b.unlockProgressBase).coerceAtLeast(0)
+            if (progress >= rule.unlockGoal) {
+                b.unlocked = true
+                b.unlockNotified = false
+                val def = SpellCatalog.forVariant(b.variant)
+                val sk = state.skills.firstOrNull { it.id == def.skillId }
+                if (sk != null) {
+                    sk.learned = true
+                    if (sk.level <= 0) sk.level = 1
+                } else {
+                    state.skills.add(SkillState(def.skillId, learned = true, level = 1))
+                }
+                if (state.selectedBookId == null) state.selectedBookId = b.id
+                showToast(state, "UNLOCKED: ${def.name.uppercase()}!", 2200f)
+                state.shakeMs = max(state.shakeMs, 120f)
+                audio.powerUp(state.settings.soundEnabled)
+                state.uiTick++
+                onSave(state)
+            }
+        }
     }
 
     private fun syncBookProgress(state: GameState) {
@@ -1375,6 +1552,7 @@ fun powerColor(type: PowerUpType): Long = when (type) {
     PowerUpType.DOUBLE_JUMP -> 0xFF81C784
     PowerUpType.MAGNET -> 0xFFFFD54F
     PowerUpType.NITRO -> 0xFFFF7043
+    PowerUpType.COIN_X2 -> 0xFFFFB300
 }
 
 fun powerLabel(type: PowerUpType): String = when (type) {
@@ -1383,4 +1561,5 @@ fun powerLabel(type: PowerUpType): String = when (type) {
     PowerUpType.DOUBLE_JUMP -> "2x JUMP"
     PowerUpType.MAGNET -> "MAGNET"
     PowerUpType.NITRO -> "NITRO"
+    PowerUpType.COIN_X2 -> "COINS x2"
 }

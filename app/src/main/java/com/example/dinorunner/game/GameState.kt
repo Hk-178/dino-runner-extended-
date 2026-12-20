@@ -30,7 +30,7 @@ enum class GamePhase { READY, RUNNING, PAUSED, GAME_OVER }
 
 enum class ObstacleType { SMALL_CACTUS, LARGE_CACTUS, CACTUS_CLUSTER, BIRD_LOW, BIRD_MID, BIRD_HIGH }
 
-enum class PowerUpType { SHIELD, SLOW_MO, DOUBLE_JUMP, MAGNET, NITRO }
+enum class PowerUpType { SHIELD, SLOW_MO, DOUBLE_JUMP, MAGNET, NITRO, COIN_X2 }
 
 data class Dino(
     var x: Float = DINO_X,
@@ -184,8 +184,16 @@ data class ShockwaveFx(
 data class ThunderStrike(
     val x: Float,
     var warnMs: Float,
-    var strikeMs: Float = Balance.THUNDER_BOLT_STRIKE_MS,
-    var struck: Boolean = false
+    var strikeMs: Float = Balance.Thunder.STRIKE_MS,
+    var afterglowMs: Float = Balance.Thunder.AFTERMATH_MS,
+    var struck: Boolean = false,
+    var rumbled: Boolean = false
+)
+
+data class ThunderScorch(
+    val x: Float,
+    var lifeMs: Float,
+    val maxLifeMs: Float
 )
 
 data class BookOffer(
@@ -204,7 +212,10 @@ data class OwnedBook(
     var requiredRuns: Int = Balance.BOOK_STUDY_COINS,
     var studied: Boolean = true,
     var revealed: Boolean = true,
-    val variant: Int = 0 // persistent book sprite variant carried from the shop offer
+    val variant: Int = 0, // persistent book sprite variant carried from the shop offer
+    var unlocked: Boolean = true, // default true for migration of existing saves
+    var unlockProgressBase: Int = 0, // lifetime counter value at time of purchase
+    var unlockNotified: Boolean = true // true for migrated/old books
 )
 
 data class SkillState(
@@ -423,6 +434,20 @@ private val BOOK_PREFIX = listOf("Tome of", "Codex", "Grimoire of", "Scroll of",
 private val BOOK_A = listOf("Vael", "Myth", "Ash", "Lum", "Zor", "Eld", "Nyx", "Or", "Qua", "Rav")
 private val BOOK_B = listOf("orun", "raxis", "en", "irael", "ath", "wyn", "ion", "ara", "ek", "oth")
 
+fun bookUnlockProgress(state: GameState, book: OwnedBook): Pair<Int, Int> {
+    val rule = Balance.BookEconomy.ruleFor(book.variant)
+    val total = when (rule.unlockType) {
+        Balance.BookEconomy.UnlockType.THUNDER_DEATHS -> state.totalThunderDeaths
+        Balance.BookEconomy.UnlockType.THUNDER_SURVIVES -> state.totalThunderSurvivedInsane
+        Balance.BookEconomy.UnlockType.BIRDS_HIT -> state.totalBirdsHit
+        Balance.BookEconomy.UnlockType.JUMPS -> state.totalJumps
+        Balance.BookEconomy.UnlockType.GROUND_ANIMAL_DEATHS -> state.totalGroundAnimalDeaths
+        Balance.BookEconomy.UnlockType.DIAMONDS_COLLECTED -> state.totalDiamondsCollected
+    }
+    val progress = (total - book.unlockProgressBase).coerceAtLeast(0)
+    return progress.coerceAtMost(rule.unlockGoal) to rule.unlockGoal
+}
+
 fun generateBookName(seed: Long, index: Int): String {
     val r = kotlin.random.Random(seed + index * 1013L)
     val pre = BOOK_PREFIX[r.nextInt(BOOK_PREFIX.size)]
@@ -449,12 +474,14 @@ fun generateShopBooks(seed: Long, ownedVariants: Set<Int> = emptySet()): Mutable
         val def = SpellCatalog.forVariant(variant)
         list.add(
             BookOffer(
-                id = "book_${seed}_${i++}",
+                id = "book_${seed}_${i}",
                 name = generateBookName(seed, i),
+                price = Balance.BookEconomy.priceFor(variant),
                 skillId = def.skillId,
                 variant = variant
             )
         )
+        i++
     }
     return list
 }
@@ -504,7 +531,8 @@ class GameState {
 
     var score: Int = 0
     var scoreAccum: Float = 0f
-    var distanceCarry: Float = 0f // fractional lifetime distance so 60/120Hz both count accurately
+    var distanceCarry: Float = 0f
+    var runMs: Float = 0f // fractional lifetime distance so 60/120Hz both count accurately
     var coinsRun: Int = 0
     var distanceRun: Float = 0f // meters-ish (score units)
     var scroll: Float = 0f      // world scroll in px, drives ground + parallax
@@ -533,6 +561,7 @@ class GameState {
     var invincibilityMs: Float = 0f
     var nitroMs: Float = 0f
     var nitroEaseMs: Float = 0f
+    var invincibilityUsedThisRun: Int = 0
 
     // toast
     var toastText: String = ""
@@ -557,7 +586,13 @@ class GameState {
     val lightnings = mutableListOf<LightningFx>()
     val shockwaves = mutableListOf<ShockwaveFx>()
     val thunders = mutableListOf<ThunderStrike>()
+    val thunderScorches = mutableListOf<ThunderScorch>()
     var thunderCooldownMs: Float = 2500f
+    var thunderFlashMs: Float = 0f
+    var thunderDark: Float = 0f
+    var thunderRunSeed: Long = 0L
+    var thunderRng: kotlin.random.Random = kotlin.random.Random(0)
+    var thunderQueued: MutableList<Float> = mutableListOf() // queued strike delays (ms)
 
     // M3 enemies/skills/books
     val enemies = mutableListOf<Enemy>()
@@ -590,6 +625,12 @@ class GameState {
     var totalDiamondsCollected: Int = 0
     var totalSpellsCast: Int = 0
     var totalNightCycles: Int = 0
+    // Book-unlock lifetime counters (from the moment a book is bought; baselines stored per book)
+    var totalThunderDeaths: Int = 0
+    var totalThunderSurvivedInsane: Int = 0
+    var totalBirdsHit: Int = 0
+    var totalJumps: Int = 0
+    var totalGroundAnimalDeaths: Int = 0
 
     fun groundTop(): Float = world.groundY
 
@@ -635,6 +676,7 @@ class GameState {
         invincibilityMs = 0f
         nitroMs = 0f
         nitroEaseMs = 0f
+        invincibilityUsedThisRun = 0
         toastText = ""
         toastMs = 0f
         enemies.clear()

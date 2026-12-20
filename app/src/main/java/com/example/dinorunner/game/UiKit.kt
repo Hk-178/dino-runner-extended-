@@ -241,108 +241,19 @@ fun PixelIcon(kind: PixelIconKind, color: Color, modifier: Modifier = Modifier) 
  * Pressed visuals are read in draw phase only to avoid per-press recomposition.
  */
 @Composable
-fun HoldButton(
-    kind: PixelIconKind,
-    size: Dp,
-    onPressed: () -> Unit,
-    onReleased: () -> Unit
-) {
-    val buttonSize = size
-    val pressedState = remember { mutableStateOf(false) }
-    val press by rememberUpdatedState(onPressed)
-    val release by rememberUpdatedState(onReleased)
-    DisposableEffect(Unit) {
-        onDispose { if (pressedState.value) release() }
-    }
-    Box(
-        modifier = Modifier
-            .size(size)
-            .drawBehind {
-                val pressed = pressedState.value
-                val fill = if (pressed) DinoUi.Ink.copy(alpha = 0.9f) else DinoUi.Paper.copy(alpha = 0.6f)
-                val border = DinoUi.Ink.copy(alpha = 0.85f)
-                val p = 4.dp.toPx()
-                val w = this.size.width
-                val h = this.size.height
-                drawRect(fill, Offset(p, p), Size(w - 2 * p, h - 2 * p))
-                drawRect(border, Offset(p, 0f), Size(w - 2 * p, p))
-                drawRect(border, Offset(p, h - p), Size(w - 2 * p, p))
-                drawRect(border, Offset(0f, p), Size(p, h - 2 * p))
-                drawRect(border, Offset(w - p, p), Size(p, h - 2 * p))
-            }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    if (!pressedState.value) {
-                        pressedState.value = true
-                        LatencyProbe.onTouchDown(kind.name)
-                        press()
-                    }
-                    waitForUpOrCancellation()
-                    if (pressedState.value) {
-                        pressedState.value = false
-                        release()
-                    }
-                }
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        // Read pressed state in draw phase only (no recomposition on press).
-        Canvas(Modifier.size(buttonSize * 0.46f)) {
-            val iconColor = if (pressedState.value) DinoUi.Paper else DinoUi.Ink
-            val box = minOf(this.size.width, this.size.height)
-            when (kind) {
-                PixelIconKind.UP -> drawPixelGrid(ARROW_UP, iconColor, false, box)
-                PixelIconKind.DOWN -> drawPixelGrid(ARROW_UP, iconColor, true, box)
-                PixelIconKind.PAUSE -> drawPixelGrid(PAUSE_ICON, iconColor, false, box)
-            }
-        }
-    }
-}
-
-@Composable
-fun ControlButtons(
-    state: GameState,
-    onJumpPressed: () -> Unit,
-    onJumpReleased: () -> Unit,
-    onDuckPressed: () -> Unit,
-    onDuckReleased: () -> Unit,
-    onInvincibility: (() -> Unit)? = null,
-    onSkill: (() -> Unit)? = null
-) {
-    val base = 76.dp * state.settings.buttonScale
-    val small = base * 0.68f
-    val book = state.selectedBook()
-    val spellReady = book != null && (state.skill(book.skillId)?.learned == true)
-    val showSkill = onSkill != null && spellReady
-    val showInv = onInvincibility != null && (state.invincibilityCount > 0 || state.invincibilityMs > 0f)
-    val align = if (state.settings.leftHanded) Alignment.Start else Alignment.End
-    Column(horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (showInv || showSkill) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (showSkill) {
-                    SkillButton(state, small) { onSkill() }
-                }
-                if (showInv) {
-                    InvButton(state, small) { if (onInvincibility != null) onInvincibility() }
-                }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp * state.settings.buttonScale)) {
-            HoldButton(PixelIconKind.UP, base, onJumpPressed, onJumpReleased)
-            HoldButton(PixelIconKind.DOWN, base, onDuckPressed, onDuckReleased)
-        }
-    }
-}
-
-@Composable
-private fun InvButton(state: GameState, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+fun InvButton(state: GameState, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
     val active = state.invincibilityMs > 0f
+    val usedThisRun = state.invincibilityUsedThisRun >= Balance.INVINCIBILITY_MAX_PER_RUN
+    val canUse = !active && state.invincibilityCount > 0 && !usedThisRun
     Box(
         modifier = Modifier
             .size(size)
-            .pixelFrame(if (active) DinoUi.Ink.copy(alpha = 0.85f) else DinoUi.Paper.copy(alpha = 0.7f), DinoUi.Ink.copy(alpha = 0.85f), 3.dp)
-            .then(if (!active && state.invincibilityCount > 0) Modifier.clickable { onClick() } else Modifier),
+            .pixelFrame(
+                if (active) DinoUi.Ink.copy(alpha = 0.85f) else DinoUi.Paper.copy(alpha = if (usedThisRun) 0.45f else 0.7f),
+                DinoUi.Ink.copy(alpha = if (usedThisRun && !active) 0.35f else 0.85f),
+                3.dp
+            )
+            .then(if (canUse) Modifier.clickable { onClick() } else Modifier),
         contentAlignment = Alignment.Center
     ) {
         if (active) {
@@ -350,15 +261,15 @@ private fun InvButton(state: GameState, size: androidx.compose.ui.unit.Dp, onCli
             PixelText("${sec}s", 8.sp, DinoUi.Paper)
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                PixelText("INV", 7.sp)
-                PixelText("x${state.invincibilityCount}", 7.sp, DinoUi.Dim)
+                PixelText("INV", 7.sp, if (usedThisRun) DinoUi.Dim.copy(alpha = 0.5f) else DinoUi.Ink)
+                PixelText(if (usedThisRun) "USED" else "x${state.invincibilityCount}", 6.sp, DinoUi.Dim)
             }
         }
     }
 }
 
 @Composable
-private fun SkillButton(state: GameState, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+fun SkillButton(state: GameState, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
     val book = state.selectedBook() ?: return
     val lvl = state.bookLevel(book)
     val cd = state.spellCooldownMs

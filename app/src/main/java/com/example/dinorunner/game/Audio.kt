@@ -19,9 +19,10 @@ import kotlin.math.sin
  */
 class GameAudio(private val context: Context) {
     private var pool: SoundPool? = null
-    private val ids = IntArray(6)
-    private var loaded = BooleanArray(6)
+    private val ids = IntArray(10)
+    private var loaded = BooleanArray(10)
     private var ready = false
+    private var duckUntilMs: Long = 0L
 
     private companion object {
         const val JUMP = 0
@@ -30,6 +31,10 @@ class GameAudio(private val context: Context) {
         const val POWER = 3
         const val HIT = 4
         const val MILESTONE = 5
+        const val THUNDER_RUMBLE = 6
+        const val THUNDER_CRACK_1 = 7
+        const val THUNDER_CRACK_2 = 8
+        const val THUNDER_CRACK_3 = 9
         const val SAMPLE_RATE = 22050
     }
 
@@ -56,6 +61,10 @@ class GameAudio(private val context: Context) {
             ids[POWER] = load(sp, dir, "power.wav") { genTone(523.0, 1046.0, 160, 0.6f, square = false) }
             ids[HIT] = load(sp, dir, "hit.wav") { genNoise(180, 0.75f) }
             ids[MILESTONE] = load(sp, dir, "milestone.wav") { genTone(988.0, 1320.0, 140, 0.6f, square = false) }
+            ids[THUNDER_RUMBLE] = load(sp, dir, "thunder_rumble.wav") { genRumble(520, 0.55f) }
+            ids[THUNDER_CRACK_1] = load(sp, dir, "thunder_crack1.wav") { genThunderCrack(220, 0.9f, 37) }
+            ids[THUNDER_CRACK_2] = load(sp, dir, "thunder_crack2.wav") { genThunderCrack(260, 0.85f, 73) }
+            ids[THUNDER_CRACK_3] = load(sp, dir, "thunder_crack3.wav") { genThunderCrack(200, 0.95f, 19) }
             ready = true
         } catch (_: Throwable) {
             ready = false
@@ -66,7 +75,8 @@ class GameAudio(private val context: Context) {
         try { pool?.release() } catch (_: Throwable) {}
         pool = null
         ready = false
-        loaded = BooleanArray(6)
+        loaded = BooleanArray(10)
+        duckUntilMs = 0L
     }
 
     private fun play(index: Int, volume: Float = 1f, rate: Float = 1f) {
@@ -75,7 +85,9 @@ class GameAudio(private val context: Context) {
         if (id == 0) return
         // play even if load callback hasn't flipped yet; SoundPool will queue if needed
         try {
-            sp.play(id, volume, volume, 1, 0, rate)
+            val now = android.os.SystemClock.uptimeMillis()
+            val duck = if (now < duckUntilMs && index != THUNDER_CRACK_1 && index != THUNDER_CRACK_2 && index != THUNDER_CRACK_3 && index != THUNDER_RUMBLE) 0.25f else 1f
+            sp.play(id, volume * duck, volume * duck, 1, 0, rate)
         } catch (_: Throwable) {
         }
     }
@@ -86,6 +98,28 @@ class GameAudio(private val context: Context) {
     fun powerUp(enabled: Boolean) { if (enabled) play(POWER, 0.65f, 1.0f) }
     fun hit(enabled: Boolean) { if (enabled) play(HIT, 0.8f, 0.9f) }
     fun milestone(enabled: Boolean) { if (enabled) play(MILESTONE, 0.7f, 1.0f) }
+
+    fun thunderRumble(enabled: Boolean) {
+        if (!enabled) return
+        val rate = 0.92f + kotlin.random.Random.nextFloat() * 0.16f
+        val vol = 0.28f + kotlin.random.Random.nextFloat() * 0.12f
+        play(THUNDER_RUMBLE, vol, rate)
+    }
+
+    fun thunderCrack(enabled: Boolean) {
+        if (!enabled) return
+        duckUntilMs = android.os.SystemClock.uptimeMillis() + 180L
+        val variant = when (kotlin.random.Random.nextInt(3)) {
+            0 -> THUNDER_CRACK_1
+            1 -> THUNDER_CRACK_2
+            else -> THUNDER_CRACK_3
+        }
+        val rate = 0.9f + kotlin.random.Random.nextFloat() * 0.22f
+        val vol = 0.72f + kotlin.random.Random.nextFloat() * 0.2f
+        play(variant, vol, rate)
+        // low rolling tail layered after crack
+        play(THUNDER_RUMBLE, 0.22f + kotlin.random.Random.nextFloat() * 0.1f, 0.85f + kotlin.random.Random.nextFloat() * 0.1f)
+    }
 
     private fun load(sp: SoundPool, dir: File, name: String, samples: () -> ShortArray): Int {
         return try {
@@ -125,6 +159,41 @@ class GameAudio(private val context: Context) {
             val t = i.toDouble() / n
             val env = (1.0 - t) * (1.0 - t)
             out[i] = (r * env * amp * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+        return out
+    }
+
+    private fun genRumble(ms: Int, amp: Float): ShortArray {
+        val n = (SAMPLE_RATE * ms) / 1000
+        val out = ShortArray(n)
+        var seed = 246813579
+        var low = 0.0
+        for (i in 0 until n) {
+            seed = seed * 1103515245 + 12345
+            val r = ((seed ushr 16) and 0x7fff) / 32767.0 * 2.0 - 1.0
+            low = low * 0.96 + r * 0.04
+            val t = i.toDouble() / n
+            val env = min(1.0, i / 400.0) * (1.0 - t) * (1.0 - t)
+            out[i] = (low * env * amp * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+        return out
+    }
+
+    private fun genThunderCrack(ms: Int, amp: Float, seed0: Int): ShortArray {
+        val n = (SAMPLE_RATE * ms) / 1000
+        val out = ShortArray(n)
+        var seed = seed0 * 110351 + 77
+        var low = 0.0
+        for (i in 0 until n) {
+            seed = seed * 1103515245 + 12345
+            val r = ((seed ushr 16) and 0x7fff) / 32767.0 * 2.0 - 1.0
+            low = low * 0.85 + r * 0.15
+            val t = i.toDouble() / n
+            val crack = exp(-i * 0.015)
+            val tail = (1.0 - t) * 0.35
+            val env = (crack * 0.85 + tail).coerceAtMost(1.0)
+            val v = (r * 0.65 + low * 0.75) * env * amp
+            out[i] = (v * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
         }
         return out
     }

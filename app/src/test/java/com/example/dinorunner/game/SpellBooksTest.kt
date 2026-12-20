@@ -89,7 +89,7 @@ class SpellBooksTest {
 
     @Test fun powerUpTypesAllHaveDistinctLabelsAndColors() {
         val types = PowerUpType.entries
-        assertEquals(5, types.size)
+        assertEquals(6, types.size)
         assertEquals(types.size, types.map { powerLabel(it) }.toSet().size)
         assertEquals(types.size, types.map { powerColor(it) }.toSet().size)
     }

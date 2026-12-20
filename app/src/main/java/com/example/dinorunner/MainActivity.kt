@@ -31,6 +31,12 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -62,7 +68,6 @@ import com.example.dinorunner.game.Balance
 import com.example.dinorunner.game.CharacterCatalog
 import com.example.dinorunner.game.CharactersPanel
 import com.example.dinorunner.game.CollectionPanel
-import com.example.dinorunner.game.ControlButtons
 import com.example.dinorunner.game.DinoUi
 import com.example.dinorunner.game.GameAudio
 import com.example.dinorunner.game.GameEngine
@@ -270,6 +275,68 @@ fun DinoRunnerApp(
         // items are padded clear of the display cutout.
         Box(modifier = Modifier.fillMaxSize()) {
             if (state.phase == GamePhase.RUNNING && overlay == Overlay.NONE) {
+                // Touch zones: bottom half only. Left = duck (hold), Right = jump (on down).
+                // Tracks each pointer ID separately; sliding out of zone ends action (no switch).
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(state) {
+                            val active = mutableMapOf<Long, Int>() // pointerId -> 0=duck,1=jump
+                            awaitEachGesture {
+                                fun zoneFor(pos: androidx.compose.ui.geometry.Offset): Int? {
+                                    if (pos.y < size.height / 2f) return null
+                                    return if (pos.x < size.width / 2f) 0 else 1
+                                }
+                                fun applyDown(id: Long, z: Int) {
+                                    active[id] = z
+                                    if (z == 1) engine.onJumpPressed(state) else engine.onDuckPressed(state)
+                                }
+                                fun applyUp(id: Long) {
+                                    when (active.remove(id)) {
+                                        1 -> engine.onJumpReleased(state)
+                                        0 -> engine.onDuckReleased(state)
+                                        else -> {}
+                                    }
+                                }
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val z0 = zoneFor(down.position)
+                                if (z0 != null) {
+                                    applyDown(down.id.value, z0)
+                                    down.consume()
+                                }
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    for (change in event.changes) {
+                                        val id = change.id.value
+                                        if (change.changedToDown()) {
+                                            val z = zoneFor(change.position)
+                                            if (z != null) {
+                                                applyDown(id, z)
+                                                change.consume()
+                                            }
+                                        } else if (change.changedToUpIgnoreConsumed()) {
+                                            if (active.containsKey(id)) {
+                                                applyUp(id)
+                                                change.consume()
+                                            }
+                                        } else if (change.pressed && active.containsKey(id)) {
+                                            val z = active[id]
+                                            val nowZone = zoneFor(change.position)
+                                            if (nowZone != z) {
+                                                applyUp(id)
+                                                change.consume()
+                                            }
+                                        }
+                                    }
+                                    if (event.changes.none { it.pressed }) break
+                                }
+                                val ids = active.keys.toList()
+                                for (id in ids) applyUp(id)
+                            }
+                        }
+                )
+
+                // Top-corner buttons (consume touches; placed above zone layer)
                 PauseButton(
                     onClick = { pauseGame() },
                     modifier = Modifier
@@ -277,21 +344,42 @@ fun DinoRunnerApp(
                         .windowInsetsPadding(WindowInsets.displayCutout)
                         .padding(start = 16.dp, top = 12.dp)
                 )
-                Box(
+
+                Row(
                     modifier = Modifier
-                        .align(if (state.settings.leftHanded) Alignment.BottomStart else Alignment.BottomEnd)
+                        .align(Alignment.TopEnd)
                         .windowInsetsPadding(WindowInsets.displayCutout)
-                        .padding(start = 28.dp, end = 28.dp, bottom = 20.dp)
+                        .padding(end = 16.dp, top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ControlButtons(
-                        state = state,
-                        onJumpPressed = { engine.onJumpPressed(state) },
-                        onJumpReleased = { engine.onJumpReleased(state) },
-                        onDuckPressed = { engine.onDuckPressed(state) },
-                        onDuckReleased = { engine.onDuckReleased(state) },
-                        onInvincibility = { engine.activateInvincibility(state) },
-                        onSkill = { engine.castSelectedSpell(state) }
-                    )
+                    val book = state.selectedBook()
+                    val spellReady = book != null && (state.skill(book.skillId)?.learned == true)
+                    if (spellReady) {
+                        com.example.dinorunner.game.SkillButton(state, 46.dp) { engine.castSelectedSpell(state) }
+                    }
+                    if (state.invincibilityCount > 0 || state.invincibilityMs > 0f) {
+                        com.example.dinorunner.game.InvButton(state, 46.dp) { engine.activateInvincibility(state) }
+                    }
+                }
+
+                // Minimal touch hints for first few seconds of run
+                if (state.runMs < 4500f) {
+                    val alpha = if (state.runMs < 3000f) 0.35f else ((4500f - state.runMs) / 1500f * 0.35f).coerceIn(0f, 0.35f)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 24.dp, bottom = 4.dp)
+                    ) {
+                        PixelText("HOLD: DUCK", 7.sp, DinoUi.Dim.copy(alpha = alpha))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 24.dp, bottom = 4.dp)
+                    ) {
+                        PixelText("TAP: JUMP", 7.sp, DinoUi.Dim.copy(alpha = alpha))
+                    }
                 }
             }
 

@@ -69,6 +69,12 @@ fun DrawScope.renderGame(state: GameState) {
     val cloudColor = lerpColor(Color(0xFFDFE7EE), Color(0xFF6B7F95), night * 0.7f)
     for (c in state.clouds) drawCloud(c.x, c.y, c.scale, cloudColor)
 
+    // INSANE storm build: darker sky tint / flicker
+    if (state.thunderDark > 0f) {
+        val warnFlicker = if (state.thunders.any { it.warnMs > 0f }) ((sin((state.scoreAccum * 0.2f).toDouble()).toFloat() * 0.5f + 0.5f) * 0.05f) else 0f
+        drawRect(Color(0xFF0B1020).copy(alpha = (state.thunderDark + warnFlicker).coerceIn(0f, 0.35f)))
+    }
+
     // far mountains
     drawMountains(w, h, state, mountainFar, 0.08f, 90f, 0.18f, MountainLayer.FAR)
     drawMountains(w, h, state, mountainNear, 0.16f, 60f, 0.30f, MountainLayer.NEAR)
@@ -121,6 +127,12 @@ fun DrawScope.renderGame(state: GameState) {
     drawEnemyWarning(state)
     // insane thunder strikes
     drawThunder(state)
+
+    // thunder strike flash (2-3 frame style, fades ~150ms)
+    if (state.thunderFlashMs > 0f) {
+        val a = (state.thunderFlashMs / Balance.Thunder.FLASH_MS).coerceIn(0f, 1f)
+        drawRect(Color.White.copy(alpha = (a * 0.82f).coerceIn(0f, 0.82f)))
+    }
 
     // spell cast flash (colour of the cast book)
     if (state.spellFlashMs > 0f) {
@@ -450,7 +462,7 @@ private fun DrawScope.drawSpellFrontFx(state: GameState) {
         if (l.delayMs > 0f) continue
         val top = -10f
         if (!l.impacted) {
-            val k = (1f - (l.strikeMs / Balance.THUNDER_BOLT_STRIKE_MS)).coerceIn(0f, 1f)
+            val k = (1f - (l.strikeMs / Balance.Thunder.STRIKE_MS)).coerceIn(0f, 1f)
             val tipY = top + (l.targetY - top) * k
             drawBolt(l, top, tipY, 1f, 6f)
         } else {
@@ -511,41 +523,66 @@ private fun DrawScope.drawArrows(state: GameState) {
 }
 
 private fun DrawScope.drawThunder(state: GameState) {
-    if (state.thunders.isEmpty()) return
     val top = 0f
     val bottom = state.groundTop()
+
+    // scorches (faint mark that fades)
+    for (s in state.thunderScorches) {
+        val a = ((s.lifeMs / s.maxLifeMs).coerceIn(0f, 1f)) * 0.35f
+        drawRoundRect(Color(0xFF3A2A1A).copy(alpha = a), topLeft = Offset(s.x - 34f, bottom - 6f), size = Size(68f, 6f), cornerRadius = CornerRadius(2f,2f))
+        drawRoundRect(Color(0xFF1A1208).copy(alpha = a * 0.6f), topLeft = Offset(s.x - 18f, bottom - 4f), size = Size(36f, 4f), cornerRadius = CornerRadius(2f,2f))
+    }
+
+    if (state.thunders.isEmpty()) return
     for (t in state.thunders) {
         val x = t.x
         if (t.warnMs > 0f) {
-            val p = (t.warnMs / Balance.THUNDER_BOLT_WARN_MS).coerceIn(0f, 1f)
-            val alpha = (0.25f + 0.45f * (1f - p)).coerceIn(0.15f, 0.8f)
-            val color = Color(0xFFFFF176).copy(alpha = alpha)
-            drawLine(color, Offset(x, top + 20f), Offset(x, bottom), strokeWidth = 3f)
-            drawCircle(color, radius = 10f, center = Offset(x, top + 26f))
-            drawLine(color, Offset(x - 14f, top + 42f), Offset(x + 14f, top + 42f), strokeWidth = 3f)
-            // ground marker
-            drawRoundRect(color.copy(alpha = alpha * 0.7f), topLeft = Offset(x - Balance.THUNDER_BOLT_WIDTH / 2f, bottom - 8f), size = Size(Balance.THUNDER_BOLT_WIDTH, 8f), cornerRadius = CornerRadius(2f,2f))
-        } else {
-            val p = (t.strikeMs / Balance.THUNDER_BOLT_STRIKE_MS).coerceIn(0f, 1f)
+            val p = (t.warnMs / Balance.Thunder.WARN_MS).coerceIn(0f, 1f)
+            val pulse = 0.45f + 0.55f * sin((1f - p) * 18f)
+            val alpha = (0.22f + 0.55f * (1f - p) * pulse).coerceIn(0.15f, 0.9f)
+            val warn = Color(0xFFFF5252).copy(alpha = alpha)
+            val glow = Color(0xFFFFD54F).copy(alpha = alpha * 0.8f)
+            // red flicker marker at strike spot
+            drawRoundRect(warn.copy(alpha = alpha * 0.35f), topLeft = Offset(x - Balance.Thunder.BOLT_WIDTH * 0.8f, bottom - 10f), size = Size(Balance.Thunder.BOLT_WIDTH * 1.6f, 10f), cornerRadius = CornerRadius(2f,2f))
+            drawLine(glow, Offset(x - 22f, bottom - 2f), Offset(x + 22f, bottom - 2f), strokeWidth = 3f)
+            drawLine(glow, Offset(x, bottom - 26f), Offset(x, bottom - 2f), strokeWidth = 2f)
+            // faint warning column
+            drawRect(warn.copy(alpha = alpha * 0.08f), topLeft = Offset(x - Balance.Thunder.BOLT_WIDTH / 2f, top), size = Size(Balance.Thunder.BOLT_WIDTH, bottom - top))
+            drawCircle(warn, radius = 8f + 3f * pulse, center = Offset(x, top + 28f))
+        } else if (t.strikeMs > 0f) {
+            val p = (t.strikeMs / Balance.Thunder.STRIKE_MS).coerceIn(0f, 1f)
             val a = (0.35f + 0.65f * p)
             val bolt = Color(0xFFFFF59D)
-            val glow = Color(0xFFB3E5FC)
-            // glow column
-            drawRect(glow.copy(alpha = 0.18f * a), topLeft = Offset(x - Balance.THUNDER_BOLT_WIDTH * 0.9f, top), size = Size(Balance.THUNDER_BOLT_WIDTH * 1.8f, bottom - top))
+            val glow = Color(0xFF90CAF9)
+            // outer glow column
+            drawRect(glow.copy(alpha = 0.20f * a), topLeft = Offset(x - Balance.Thunder.BOLT_WIDTH * 1.1f, top), size = Size(Balance.Thunder.BOLT_WIDTH * 2.2f, bottom - top))
             // jagged bolt
-            val seg = 7
+            val seg = 8
             val step = (bottom - top) / seg
             var px = x
             var py = top
+            val seed = (x.toInt() * 31)
             for (i in 0 until seg) {
-                val nx = x + ((i % 2) * 2 - 1) * 18f * (if (i == seg - 1) 0f else 1f)
+                val wobble = ((seed + i * 17) % 5 - 2) * 10f
+                val nx = if (i == seg - 1) x else x + wobble
                 val ny = py + step
-                drawLine(bolt.copy(alpha = a), Offset(px, py), Offset(nx, ny), strokeWidth = 8f)
+                drawLine(bolt.copy(alpha = a), Offset(px, py), Offset(nx, ny), strokeWidth = 10f)
+                drawLine(glow.copy(alpha = a * 0.9f), Offset(px, py), Offset(nx, ny), strokeWidth = 6f)
                 drawLine(Color.White.copy(alpha = a), Offset(px, py), Offset(nx, ny), strokeWidth = 3f)
                 px = nx; py = ny
             }
-            // impact flash
-            drawRoundRect(bolt.copy(alpha = 0.35f * a), topLeft = Offset(x - Balance.THUNDER_BOLT_WIDTH, bottom - 24f), size = Size(Balance.THUNDER_BOLT_WIDTH * 2f, 24f), cornerRadius = CornerRadius(4f,4f))
+            // impact shockwave ring + sparks
+            drawCircle(Color(0xFFFFF9C4).copy(alpha = 0.22f * a), radius = 34f * (1.2f - p * 0.4f), center = Offset(x, bottom - 10f))
+            drawCircle(Color.White.copy(alpha = 0.18f * a), radius = 18f * (1.2f - p * 0.4f), center = Offset(x, bottom - 10f))
+            for (i in 0..5) {
+                val sx = x + (i - 2.5f) * 16f
+                val sy = bottom - 10f - (i % 3) * 14f * (1f - p + 0.3f)
+                drawRect(Color(0xFFFFF176).copy(alpha = 0.55f * a), topLeft = Offset(sx, sy), size = Size(3f, 8f))
+            }
+        } else {
+            // aftermath glow
+            val p = (t.afterglowMs / Balance.Thunder.AFTERMATH_MS).coerceIn(0f, 1f)
+            drawRoundRect(Color(0xFFFFF176).copy(alpha = 0.18f * p), topLeft = Offset(x - Balance.Thunder.BOLT_WIDTH, bottom - 18f), size = Size(Balance.Thunder.BOLT_WIDTH * 2f, 18f), cornerRadius = CornerRadius(4f,4f))
         }
     }
 }
@@ -865,7 +902,14 @@ fun DrawScope.drawHud(state: GameState, insetLeft: Float, insetRight: Float) {
     val coinsText = HudCache.coinText(state.coinsBank)
     val coinsX = left + coinR * 2f + 8.dp.toPx()
     nc.drawText(coinsText, coinsX, baseline, paint)
-    val coinsEnd = coinsX + paint.measureText(coinsText)
+    var coinsEnd = coinsX + paint.measureText(coinsText)
+    if (state.hasPower(PowerUpType.COIN_X2)) {
+        paint.color = Color(0xFFFFB300).toArgb()
+        val x2 = " x2"
+        nc.drawText(x2, coinsEnd, baseline, paint)
+        coinsEnd += paint.measureText(x2)
+        paint.color = ink.toArgb()
+    }
     // rare diamonds right after coins (pixel sprite + count)
     val diaX = coinsEnd + 16.dp.toPx()
     PowerUpArt.drawDiamond(nc, diaX + 9.dp.toPx(), centerY, 22.dp.toPx())
@@ -873,26 +917,7 @@ fun DrawScope.drawHud(state: GameState, insetLeft: Float, insetRight: Float) {
     nc.drawText(HudCache.diamondText(state.diamonds), diaX + 22.dp.toPx(), baseline, paint)
     paint.color = ink.toArgb()
 
-    // ---- active power-ups, small tags under the coin counter
-    if (state.activePowers.isNotEmpty()) {
-        paint.textSize = 7.sp.toPx()
-        var px = insetLeft + pad
-        val top = centerY + 24.dp.toPx()
-        val tagH = 20.dp.toPx()
-        val textBase = top + tagH / 2f + paint.textSize * 0.36f
-        for (ap in state.activePowers) {
-            val label = powerLabel(ap.type)
-            val sec = if (ap.remainingMs < 0) "" else " ${(ap.remainingMs / 1000f).toInt() + 1}S"
-            val tagW = paint.measureText(label) + paint.measureText(sec) + 16.dp.toPx()
-            drawRect(Color(powerColor(ap.type)), Offset(px, top), Size(tagW, tagH))
-            paint.color = android.graphics.Color.WHITE
-            nc.drawText(label, px + 8.dp.toPx(), textBase, paint)
-            if (sec.isNotEmpty()) {
-                nc.drawText(sec, px + 8.dp.toPx() + paint.measureText(label), textBase, paint)
-            }
-            px += tagW + 8.dp.toPx()
-        }
-    }
+
 }
 
 fun lerpColor(a: Color, b: Color, t: Float): Color {

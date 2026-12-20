@@ -84,9 +84,11 @@ private fun ColumnScope.ItemsTab(player: PlayerSnapshot, onBuyInvincibility: () 
                 minWidth = 96.dp
             )
         }
-        PixelText("PICKUPS IN RUNS: SHIELD, SLOW, 2X JUMP, MAGNET, NITRO AND RARE DIAMONDS.", 7.sp, DinoUi.Dim)
+        PixelText("PICKUPS IN RUNS: SHIELD, SLOW, 2X JUMP, MAGNET, NITRO, COIN x2 AND RARE DIAMONDS.", 7.sp, DinoUi.Dim)
         Spacer(Modifier.height(4.dp))
         PixelText("DIAMONDS UPGRADE YOUR SPELL BOOKS IN THE LOADOUT.", 7.sp, DinoUi.Dim)
+        Spacer(Modifier.height(4.dp))
+        PixelText("INVINCIBILITY: 1 USE PER RUN.", 7.sp, DinoUi.Dim)
     }
 }
 
@@ -120,6 +122,9 @@ private fun ColumnScope.BooksTab(player: PlayerSnapshot, onBuyBook: (BookOfferUi
                         PixelText(def.description, 6.sp, DinoUi.Ink.copy(alpha = 0.8f))
                         Spacer(Modifier.height(4.dp))
                         PixelText("L1: ${SpellCatalog.effectSummary(b.variant, 1)}", 6.sp, DinoUi.Dim)
+                        Spacer(Modifier.height(4.dp))
+                        val rule = Balance.BookEconomy.ruleFor(b.variant)
+                        PixelText("UNLOCK: ${rule.unlockLabel.uppercase()}", 6.sp, accent.copy(alpha = 0.9f))
                     }
                     Spacer(Modifier.width(8.dp))
                     PixelButton(
@@ -135,7 +140,7 @@ private fun ColumnScope.BooksTab(player: PlayerSnapshot, onBuyBook: (BookOfferUi
         }
         item {
             Spacer(Modifier.height(6.dp))
-            PixelText("OWNED BOOKS ARE EQUIPPED AND UPGRADED WITH DIAMONDS IN SPELL LOADOUT ON THE HOME SCREEN.", 6.sp, DinoUi.Dim)
+            PixelText("BUYING GIVES A SEALED BOOK. UNLOCK ITS GOAL TO USE AND UPGRADE IT IN LOADOUT.", 6.sp, DinoUi.Dim)
         }
     }
 }
@@ -158,21 +163,6 @@ fun SettingsPanel(
             }
             SettingRow("VIBRATION") {
                 PixelToggle(settings.vibrationEnabled) { onChange(settings.copy(vibrationEnabled = it)) }
-            }
-            SettingRow("CONTROLS") {
-                PixelButton(
-                    text = if (settings.leftHanded) "LEFT" else "RIGHT",
-                    onClick = { onChange(settings.copy(leftHanded = !settings.leftHanded)) },
-                    minWidth = 96.dp
-                )
-            }
-            SettingRow("BUTTON SIZE") {
-                val pct = (settings.buttonScale * 100).roundToInt()
-                PixelStepper(
-                    valueLabel = "$pct%",
-                    onMinus = { onChange(settings.copy(buttonScale = stepScale(settings.buttonScale, -0.1f))) },
-                    onPlus = { onChange(settings.copy(buttonScale = stepScale(settings.buttonScale, 0.1f))) }
-                )
             }
             SettingRow("DIFFICULTY") {
                 val order = Balance.Difficulty.entries

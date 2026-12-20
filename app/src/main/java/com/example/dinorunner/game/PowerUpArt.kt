@@ -158,6 +158,27 @@ object PowerUpArt {
     private val NITRO_PAL = mapOf(
         'O' to 0xFF3A1206.toInt(), 'Y' to 0xFFFF7043.toInt(), 'W' to 0xFFFFF176.toInt()
     )
+    private val COIN_X2_GRID = listOf(
+        "................",
+        "....OOOOOO......",
+        "..OOYYYYYYOO....",
+        ".OYYYYYYYYYYO...",
+        ".OYYOYYYYOYYO...",
+        "OYYYOOOYYYYYYO..",
+        "OYYYYYOYYYYYYO..",
+        "OYYYYOYYYYYYYO..",
+        "OYYYOYYYYYYYYO..",
+        "OYYOOOOOYYYYYO..",
+        "OYYYYYYYYYYYYO..",
+        ".OYYOYYOYYOYO...",
+        ".OYYOOYOOYYOO...",
+        "..OOYYYYYYOO....",
+        "....OOOOOO......",
+        "................"
+    )
+    private val COIN_X2_PAL = mapOf(
+        'O' to 0xFF7A4A00.toInt(), 'Y' to 0xFFFFD54F.toInt()
+    )
     private val DIAMOND_PAL = mapOf(
         'O' to 0xFF0A2A3A.toInt(), 'W' to 0xFFFFFFFF.toInt(), 'B' to 0xFF80DEEA.toInt(),
         'A' to 0xFF00BCD4.toInt(), 'C' to 0xFF006064.toInt()
@@ -189,6 +210,7 @@ object PowerUpArt {
         PowerUpType.DOUBLE_JUMP -> renderGrid(DOUBLE_JUMP_GRID, JUMP_PAL, "jump")
         PowerUpType.MAGNET -> renderGrid(MAGNET_GRID, MAGNET_PAL, "magnet")
         PowerUpType.NITRO -> renderGrid(NITRO_GRID, NITRO_PAL, "nitro")
+        PowerUpType.COIN_X2 -> renderGrid(COIN_X2_GRID, COIN_X2_PAL, "coinx2")
     }
 
     fun diamondBitmap(): Bitmap = renderGrid(DIAMOND_GRID, DIAMOND_PAL, "diamond")

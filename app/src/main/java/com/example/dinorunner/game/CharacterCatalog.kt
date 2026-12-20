@@ -98,7 +98,7 @@ object CharacterCatalog {
         dino("ghost", "Ghost", "Pale ghost-grey dino that almost glows.", 700),
         painted("trex", "T-Rex", "Rust-striped tyrant lizard: cream belly, heavy legs, tiny arms, big toothy grin.", 750, CharacterArtKind.TREX),
         dino("gold", "Gold", "Golden dino plated with warm yellow shine.", 0, priceDiamonds = 5),
-        painted("knight", "Knight", "Steel plate, visored helm, brown leather belt, kite shield and a drawn longsword.", 1000, CharacterArtKind.KNIGHT),
+        painted("knight", "Knight", "Steel plate, visored helm, brown leather belt, kite shield and a drawn longsword.", 0, CharacterArtKind.KNIGHT, priceDiamonds = 15),
         dino("neon", "Neon", "Electric green dino from the arcade grid.", 1200),
         painted("moon_knight", "Moon Knight", "White hood and flowing cape, dark face with glowing eyes, gold crescent on wrapped armour.", 0, CharacterArtKind.MOON_KNIGHT, priceDiamonds = 30),
         dino("lava", "Lava", "Dark volcanic red dino with molten orange belly.", 1500),

@@ -65,10 +65,11 @@ object Balance {
     const val DAY_NIGHT_PERIOD = 700
 
     // Items (M2)
-    const val INVINCIBILITY_PRICE = 40
+    const val INVINCIBILITY_PRICE = 250
     const val INVINCIBILITY_DURATION_MS = 5000f
     const val INVINCIBILITY_WARN_MS = 1000f
     const val INVINCIBILITY_RAM_COIN = 2
+    const val INVINCIBILITY_MAX_PER_RUN = 1
 
     const val NITRO_DURATION_MS = 4000f
     const val NITRO_SPEED_MULT = 1.5f
@@ -89,7 +90,7 @@ object Balance {
     const val CAST_FLASH_MS = 220f
 
     // Spell tuning (all six books share these levels)
-    val SPELL_UPGRADE_COSTS = listOf(2, 4, 7, 11)   // diamonds: L1->2, L2->3, L3->4, L4->5
+    val SPELL_UPGRADE_COSTS = listOf(10, 20, 30, 40)   // diamonds: L1->2, L2->3, L3->4, L4->5
     const val METEOR_FALL_MS = 420f
     const val METEOR_RADIUS = 84f
     const val THUNDER_STRIKE_MS = 220f
@@ -119,17 +120,58 @@ object Balance {
     const val ENEMY_KILL_COIN = 3
     const val HAWK_DIVE_SPEED = 520f
 
-    // Insane-only random thunder strikes
-    const val THUNDER_STORM_MIN_MS = 2200f
-    const val THUNDER_STORM_MAX_MS = 4800f
-    const val THUNDER_BOLT_WARN_MS = 700f
-    const val THUNDER_BOLT_STRIKE_MS = 260f
-    const val THUNDER_BOLT_WIDTH = 54f
+    // Insane-only thunder strikes (pressure-based scheduler). All tunables here.
+    object Thunder {
+        const val WARN_MS = 600f
+        const val STRIKE_MS = 260f
+        const val FLASH_MS = 150f
+        const val AFTERMATH_MS = 700f
+        const val BOLT_WIDTH = 54f
+        const val GROUND_KILL_HEIGHT = 96f // lethal zone height from ground up (jump to avoid)
+        const val BASE_INTERVAL_MIN_MS = 6000f
+        const val BASE_INTERVAL_MAX_MS = 10000f
+        const val MIN_GAP_MS = 1800f          // hard minimum between strike impacts
+        const val PRESSURE_SCORE_DIV = 2500f   // higher score -> shorter interval
+        const val PRESSURE_SPEED_DIV = 2200f
+        const val MIN_INTERVAL_MS = 2600f
+        const val AIM_AHEAD_MIN_PX = 180f
+        const val AIM_AHEAD_MAX_PX = 520f
+        const val AIM_RANDOM_PX = 90f
+        const val DOUBLE_GAP_MS = 500f
+        const val BURST_GAP_MS = 420f
+        const val BURST_COUNT_MIN = 3
+        const val BURST_COUNT_MAX = 4
+        const val BURST_CHANCE = 0.18f
+        const val DOUBLE_CHANCE = 0.28f
+        const val BURST_COOLDOWN_EXTRA_MS = 3500f
+        const val SHAKE_MS = 180f
+        const val SHAKE_MAG = 7f
+        const val DARKEN_MAX = 0.22f
+    }
 
     // Books (M3; v1.5 spells + diamonds). BOOK_STUDY_COINS kept for old-save field fallback only.
-    const val BOOK_PRICE = 120
+    const val BOOK_PRICE = 120 // legacy fallback
     const val BOOK_STUDY_COINS = 80
     const val BOOK_SHOP_SLOTS = 3
+
+    // Coin multiplier power-up
+    const val COIN_MULT_DURATION_MS = 4500f
+    const val COIN_MULT_PICKUP_CHANCE = 0.10f // similar rarity to nitro
+
+    object BookEconomy {
+        enum class UnlockType { THUNDER_DEATHS, THUNDER_SURVIVES, BIRDS_HIT, JUMPS, GROUND_ANIMAL_DEATHS, DIAMONDS_COLLECTED }
+        data class BookRule(val variant: Int, val priceCoins: Int, val unlockType: UnlockType, val unlockGoal: Int, val unlockLabel: String)
+        val RULES = listOf(
+            BookRule(0, 1500, UnlockType.THUNDER_DEATHS, 3, "Get killed by thunder 3 times"),
+            BookRule(1, 1200, UnlockType.THUNDER_SURVIVES, 10, "Survive 10 thunder strikes in Insane mode"),
+            BookRule(2, 800, UnlockType.BIRDS_HIT, 100, "Hit or kill 100 birds"),
+            BookRule(3, 600, UnlockType.JUMPS, 1000, "Do 1,000 total jumps"),
+            BookRule(4, 900, UnlockType.GROUND_ANIMAL_DEATHS, 10, "Get killed by ground animals 10 times"),
+            BookRule(5, 400, UnlockType.DIAMONDS_COLLECTED, 25, "Collect 25 diamonds"),
+        )
+        fun ruleFor(variant: Int) = RULES.firstOrNull { it.variant == variant } ?: RULES.first()
+        fun priceFor(variant: Int) = ruleFor(variant).priceCoins
+    }
 
     // Achievement level rewards
     val ACHIEVEMENT_REWARDS = listOf(25, 50, 100, 200, 400)
