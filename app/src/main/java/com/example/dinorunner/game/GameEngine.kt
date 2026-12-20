@@ -885,6 +885,15 @@ class GameEngine(
     }
 
     private fun updateThunder(state: GameState, dt: Float) {
+        val ms = dt * 1000f
+        // fade scorch marks (always, so they don't linger across mode/session changes)
+        val sit = state.thunderScorches.iterator()
+        while (sit.hasNext()) {
+            val sc = sit.next()
+            sc.lifeMs -= ms
+            if (sc.lifeMs <= 0f) sit.remove()
+        }
+
         if (state.settings.difficulty != Balance.Difficulty.INSANE) {
             state.thunders.clear()
             state.thunderScorches.clear()
@@ -894,7 +903,6 @@ class GameEngine(
             state.thunderDark = 0f
             return
         }
-        val ms = dt * 1000f
         if (state.thunderFlashMs > 0f) state.thunderFlashMs = max(0f, state.thunderFlashMs - ms)
 
         // pressure-based interval (shorter as score/speed rise)
@@ -938,8 +946,8 @@ class GameEngine(
                 }
                 // strike active frames
                 if (t.strikeMs <= 0f) {
-                    // enter aftermath
-                    state.thunderScorches.add(ThunderScorch(t.x, Balance.Thunder.AFTERMATH_MS, Balance.Thunder.AFTERMATH_MS))
+                    // enter aftermath scorch (fades out)
+                    state.thunderScorches.add(ThunderScorch(t.x, Balance.Thunder.SCORCH_FADE_MS, Balance.Thunder.SCORCH_FADE_MS))
                 }
                 continue
             }

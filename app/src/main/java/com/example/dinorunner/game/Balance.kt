@@ -126,6 +126,7 @@ object Balance {
         const val STRIKE_MS = 260f
         const val FLASH_MS = 150f
         const val AFTERMATH_MS = 700f
+        const val SCORCH_FADE_MS = 2000f
         const val BOLT_WIDTH = 54f
         const val GROUND_KILL_HEIGHT = 96f // lethal zone height from ground up (jump to avoid)
         const val BASE_INTERVAL_MIN_MS = 6000f
