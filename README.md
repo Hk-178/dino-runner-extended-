@@ -58,14 +58,13 @@ Dino Runner is a landscape Android runner inspired by the classic Chrome dino ga
 
 ## How to play
 
-- **Jump / Duck** using the on-screen buttons.
+- **Jump:** tap the right side of the screen (bottom half).
+- **Duck:** hold the left side of the screen (bottom half). Quick tap crouches and stands back up.
 - **Collect coins and diamonds** during runs.
 - **Open Shop** to buy characters, items, and spell books.
 - **Open Loadout** to choose your equipped spell book and upgrade it.
 - **Tap the spell button** during a run to cast your equipped spell (it goes on cooldown after use).
 - **Open Collection** to claim achievement rewards and view your badges.
-
-> Tip: try the **fulltest** build from releases only if you want a testing build with unlocked content (achievements still stay unearned).
 
 ## Download
 
