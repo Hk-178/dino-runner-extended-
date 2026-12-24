@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/Hk-178/dino-runner-extended-/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Hk-178/dino-runner-extended-?display_name=tag&style=for-the-badge&label=Release"></a>
+  <a href="https://github.com/Hk-178/dino-runner-extended-/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Hk-178/dino-runner-extended-/total?style=for-the-badge&logo=github&label=Downloads"></a>
   <img alt="Platform" src="https://img.shields.io/badge/Platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white">
   <img alt="Made with Kotlin" src="https://img.shields.io/badge/Made%20with-Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white">
   <img alt="Offline" src="https://img.shields.io/badge/Play-Offline-535353?style=for-the-badge">
